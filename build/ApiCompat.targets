@@ -1,43 +1,66 @@
 <Project>
 
   <!--
-    API compatibility gate. Package validation cannot compare the net8.0 baseline with a net11.0-only package (PKV006),
-    so the baseline net8.0 assembly is compared with the freshly built net11.0 assembly using the ApiCompat tool from
-    .config/dotnet-tools.json. Any break that is not listed in build/api-compat-suppressions.xml fails the Release build.
+    API compatibility gate. Package validation cannot compare a net10.0 baseline with a net11.0-only package (PKV006), so the baseline
+    assembly (lib/$(ApiCompatBaselineTfm) of the published 10.0.0) is compared with the freshly built net11.0 assembly using the ApiCompat tool
+    from .config/dotnet-tools.json. Any break that is not listed in build/api-compat-suppressions.xml fails the Release build.
     Reference assemblies come from the .NET reference packs, downloaded by NuGet. Opt out with -p:ApiCompatGate=false.
   -->
   <PropertyGroup>
     <ApiCompatGate Condition="'$(ApiCompatGate)' == ''">true</ApiCompatGate>
     <ApiCompatSuppressionFile>$(MSBuildThisFileDirectory)api-compat-suppressions.xml</ApiCompatSuppressionFile>
+    <!-- The target framework folder of the baseline package and the reference packs the baseline was compiled against (SDK 10.0.405: global.json 10.0.401 + latestPatch in the v10.0.0 run 48491176903). -->
+    <ApiCompatBaselineTfm Condition="'$(ApiCompatBaselineTfm)' == ''">net10.0</ApiCompatBaselineTfm>
+    <ApiCompatBaselineRefPackVersion Condition="'$(ApiCompatBaselineRefPackVersion)' == ''">10.0.16</ApiCompatBaselineRefPackVersion>
     <!-- Restore-time condition: no Configuration, so a plain `dotnet restore` downloads the reference packs and baseline packages. -->
     <_ApiCompatRestore Condition="'$(ApiCompatGate)' == 'true' and '$(IsPackable)' != 'false' and '$(EnablePackageValidation)' == 'true' and '$(PackageValidationBaselineVersion)' != ''">true</_ApiCompatRestore>
     <_ApiCompatActive Condition="'$(_ApiCompatRestore)' == 'true' and '$(Configuration)' == 'Release'">true</_ApiCompatActive>
   </PropertyGroup>
 
+  <!-- The SDK's own package validation cannot compare the baseline's net10.0 asset with a net11.0-only package (PKV006: no longer supported);
+       it ignores that asset and the gate below does the comparison instead. -->
+  <ItemGroup Condition="'$(EnablePackageValidation)' == 'true'">
+    <PackageValidationBaselineFrameworkToIgnore Include="$(ApiCompatBaselineTfm)" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(_ApiCompatRestore)' == 'true'">
-    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[8.0.22]" />
-    <PackageDownload Include="Microsoft.AspNetCore.App.Ref" Version="[8.0.22]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(ApiCompatBaselineRefPackVersion)]" />
+    <PackageDownload Include="Microsoft.AspNetCore.App.Ref" Version="[$(ApiCompatBaselineRefPackVersion)]" />
   </ItemGroup>
 
   <!--
-    The baseline (8.0.1-alpha-01) was built against these package versions. Their net8-era assemblies are the left-side
-    references, so a type that moved between a package and the shared framework resolves the way it did for the baseline.
-    Tfm is the lib folder that carries the assembly.
+    The baseline is the published 10.0.0: its nuspec dependencies plus their compile-time transitive dependencies, at the versions a net10.0
+    consumer of 10.0.0 resolves. Their net10-era assemblies are the left-side references, so a type that moved between a package and the
+    shared framework resolves the way it did for the baseline. Tfm is the lib folder that carries the assembly.
   -->
   <ItemGroup Condition="'$(_ApiCompatRestore)' == 'true'">
-    <_BaselineDependency Include="microsoft.aspnetcore.jsonpatch" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.extensions.logging.abstractions" Version="8.0.0" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.extensions.caching.abstractions" Version="8.0.0" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.extensions.localization.abstractions" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.extensions.localization" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.entityframeworkcore" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.entityframeworkcore.relational" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.entityframeworkcore.abstractions" Version="8.0.1" Tfm="net8.0" />
-    <_BaselineDependency Include="microsoft.aspnetcore.odata" Version="8.2.4" Tfm="net6.0" />
-    <_BaselineDependency Include="linqkit.core" Version="1.2.5" Tfm="netstandard2.1" />
-    <_BaselineDependency Include="linqkit" Version="1.2.5" Tfm="netstandard2.1" />
-    <_BaselineDependency Include="newtonsoft.json" Version="13.0.3" Tfm="net6.0" />
+    <_BaselineDependency Include="microsoft.aspnetcore.jsonpatch" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.extensions.logging.abstractions" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.extensions.localization.abstractions" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.entityframeworkcore" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.entityframeworkcore.relational" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.entityframeworkcore.abstractions" Version="10.0.14" Tfm="net10.0" />
+    <_BaselineDependency Include="microsoft.aspnetcore.odata" Version="9.5.0" Tfm="net8.0" />
+    <_BaselineDependency Include="microsoft.odata.core" Version="8.4.0" Tfm="net8.0" />
+    <_BaselineDependency Include="microsoft.odata.edm" Version="8.4.0" Tfm="net8.0" />
+    <_BaselineDependency Include="microsoft.spatial" Version="8.4.0" Tfm="net8.0" />
+    <_BaselineDependency Include="microsoft.odata.modelbuilder" Version="2.0.0" Tfm="net8.0" />
+    <_BaselineDependency Include="linqkit.core" Version="1.3.1" Tfm="net10.0" />
+    <_BaselineDependency Include="linqkit.microsoft.entityframeworkcore" Version="10.1.1" Tfm="net10.0" />
+    <_BaselineDependency Include="newtonsoft.json" Version="13.0.4" Tfm="net6.0" />
     <PackageDownload Include="@(_BaselineDependency)" Version="[%(Version)]" />
+  </ItemGroup>
+
+  <!-- The other packages of the baseline: a baseline assembly resolves its own siblings (Api and Services reference Core). -->
+  <ItemGroup Condition="'$(_ApiCompatRestore)' == 'true'">
+    <_BaselineSibling Include="tabtabgo.core" />
+    <_BaselineSibling Include="tabtabgo.core.services" />
+    <_BaselineSibling Include="tabtabgo.core.api" />
+    <_BaselineSibling Include="tabtabgo.data.ef" />
+    <_BaselineSibling Include="tabtabgo.core.country" />
+    <_BaselineSibling Include="tabtabgo.io.utilities" />
+    <!-- the project's own baseline is restored by package validation already -->
+    <PackageDownload Include="@(_BaselineSibling)" Exclude="$(AssemblyName)" Version="[$(PackageValidationBaselineVersion)]" />
   </ItemGroup>
 
   <Target Name="ApiCompatGate" AfterTargets="Build" Condition="'$(_ApiCompatActive)' == 'true'">
@@ -49,15 +72,24 @@
     </RemoveDuplicates>
     <PropertyGroup>
       <_PackageRoot>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</_PackageRoot>
-      <ApiCompatBaselineAssembly>$(_PackageRoot)$([System.String]::Copy('$(PackageId)').ToLowerInvariant())/$(PackageValidationBaselineVersion)/lib/net8.0/$(AssemblyName).dll</ApiCompatBaselineAssembly>
+      <ApiCompatBaselineAssembly>$(_PackageRoot)$([System.String]::Copy('$(PackageId)').ToLowerInvariant())/$(PackageValidationBaselineVersion)/lib/$(ApiCompatBaselineTfm)/$(AssemblyName).dll</ApiCompatBaselineAssembly>
       <_BaselineDependencyDirs>@(_BaselineDependency->'$(_PackageRoot)%(Identity)/%(Version)/lib/%(Tfm)', ',')</_BaselineDependencyDirs>
-      <_LeftRefs>$(_PackageRoot)microsoft.netcore.app.ref/8.0.22/ref/net8.0,$(_PackageRoot)microsoft.aspnetcore.app.ref/8.0.22/ref/net8.0,$(_BaselineDependencyDirs)</_LeftRefs>
+      <_BaselineSiblingDirs>@(_BaselineSibling->'$(_PackageRoot)%(Identity)/$(PackageValidationBaselineVersion)/lib/$(ApiCompatBaselineTfm)', ',')</_BaselineSiblingDirs>
+      <_LeftRefs>$(_PackageRoot)microsoft.netcore.app.ref/$(ApiCompatBaselineRefPackVersion)/ref/$(ApiCompatBaselineTfm),$(_PackageRoot)microsoft.aspnetcore.app.ref/$(ApiCompatBaselineRefPackVersion)/ref/$(ApiCompatBaselineTfm),$(_BaselineDependencyDirs),$(_BaselineSiblingDirs)</_LeftRefs>
       <_RightRefs>@(_RightRefDirUnique, ',')</_RightRefs>
       <_ApiCompatCommand>dotnet tool run apicompat -- -l "$(ApiCompatBaselineAssembly)" -r "$(TargetPath)" --lref "$(_LeftRefs)" --rref "$(_RightRefs)" --suppression-file "$(ApiCompatSuppressionFile)" --permit-unnecessary-suppressions</_ApiCompatCommand>
     </PropertyGroup>
     <Error Condition="!Exists('$(ApiCompatBaselineAssembly)')" Text="ApiCompat baseline $(ApiCompatBaselineAssembly) is missing; restore the project first." />
     <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildThisFileDirectory).." StandardOutputImportance="low" />
-    <Exec Command="$(_ApiCompatCommand)" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+    <!-- An unresolved reference makes the comparison silently weaker (a type that cannot be resolved is not compared): fail on it. -->
+    <Exec Command="$(_ApiCompatCommand)" WorkingDirectory="$(MSBuildThisFileDirectory).." ConsoleToMSBuild="true" StandardOutputImportance="high">
+      <Output TaskParameter="ConsoleOutput" ItemName="_ApiCompatOutput" />
+    </Exec>
+    <PropertyGroup>
+      <_ApiCompatOutputText>@(_ApiCompatOutput, ' ')</_ApiCompatOutputText>
+    </PropertyGroup>
+    <Error Condition="$(_ApiCompatOutputText.Contains('Could not resolve reference'))"
+           Text="ApiCompat could not resolve a reference of the baseline or the assembly; add the missing package to _BaselineDependency (see the output above)." />
   </Target>
 
 </Project>

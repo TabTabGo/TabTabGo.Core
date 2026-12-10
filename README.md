@@ -368,7 +368,9 @@ becomes `ApiException`; `ISecurityService` and `IParseClaimsPrincipal` are gener
   language version, nullable, NuGet audit (vulnerabilities fail the build) and package metadata;
   `Directory.Packages.props` holds every package version (central package management).
 * `dotnet build -c Release -warnaserror` must be clean. `dotnet pack -c Release` produces the six packages; package
-  validation compares against the pinned `8.0.1-alpha-01` package until the published `10.0.0` exists; the baseline then moves to `10.0.0`.
+  validation: the ApiCompat gate (`build/ApiCompat.targets`) compares against the published `10.0.0`, hashes pinned in `scripts/baseline.json`
+  (the SDK's own package validation ignores the net10.0 baseline asset). Nothing is suppressed:
+  11.0.0 has no API break against 10.0.0 (the retarget keeps the public API).
 * Publishing is driven by stable version tags only (`v11.0.0`); pre-release tags are refused.
 
 ## 9. License

@@ -1,4 +1,11 @@
 {
   "version": "10.0.0",
-  "sha256": {}
+  "sha256": {
+    "TabTabGo.Core": "b72a6c260916baf7b6bb82253e436c7a009568962426fb1bcc23690dafe344b8",
+    "TabTabGo.Core.Services": "511081c2bb87331c903d9b87bf0fbb66670b00ed7310453ad4d42fb6a43020d1",
+    "TabTabGo.Core.Api": "770362a5547c236b4e45086968de3e6d700adaec3b13234558772d09dbe53f69",
+    "TabTabGo.Data.EF": "2cb6190bc96d7c71702a852398db1f5b39db069b4fbbf062fe7b60f5ea6f43d4",
+    "TabTabGo.Core.Country": "6d53ea796194b57e91a9a22a2842ed002fcb3f2a61eff6dc229b2fa452bd41d5",
+    "TabTabGo.IO.Utilities": "410c2d1a4b10039d8a380a562ae2473cbb70dab208e49a52cfb6885be7cce26b"
+  }
 }
