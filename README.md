@@ -315,7 +315,7 @@ Binary and behaviour changes (additive changes are not listed):
 | B1 | `net10.0` only |
 | B2 | EF Core 8 to 10, AspNetCore.OData 8 to 9, JsonPatch 8 to 10 |
 | B3 | Swashbuckle is no longer a dependency of `TabTabGo.Core.Api` |
-| B4 | `ErrorHandlingMiddleware` takes a logger and options: use `UseTabTabGoErrorHandling()` or `UseMiddleware<>` |
+| B4 | `ErrorHandlingMiddleware` takes a logger and options: use `UseTabTabGoErrorHandling()` or `UseMiddleware<>` (from 8.0.1-alpha-01 only; 8.0.1 has the one- and two-argument constructors) |
 | B5 | `GetPageListAsync`: 1-based `PageNumber` out, negative index throws, default key order |
 | B6 | skip/take are applied without `orderBy` |
 | B7 | error bodies carry no `exception`; `number`, `code`, `traceId` are populated; real status codes |
@@ -342,7 +342,7 @@ Binary and behaviour changes (additive changes are not listed):
 | B34 | Country data embedded; codes matched case-insensitively |
 | B35 | `TabTabGo.IO.Utilities` is published from this repository |
 | B36 | `EntityControllerBase.CreateEntity` `Location` is the resource URL |
-| B37 | `ISecurityService.GetClientId()` and `ITenant<TKey>.Settings` are removed |
+| B37 | `ISecurityService.GetClientId()` and `ITenant<TKey>.Settings` are removed (from 8.0.1-alpha-01 only; 8.0.1 does not have them) |
 
 Additional 10.0.0 changes: paged and OData reads are untracked by default, and `QueryFlags.EnableTracking` asks for tracking
 (B38); `xmlExist` compares element text with the value instead of running a caller-supplied XPath (B39); `ControllerPrefix` and
@@ -368,7 +368,7 @@ becomes `ApiException`; `ISecurityService` and `IParseClaimsPrincipal` are gener
   language version, nullable, NuGet audit (vulnerabilities fail the build) and package metadata;
   `Directory.Packages.props` holds every package version (central package management).
 * `dotnet build -c Release -warnaserror` must be clean. `dotnet pack -c Release` produces the six packages; package
-  validation compares against the pinned `8.0.1-alpha-01` package until the published `8.0.1` exists; the baseline then moves to `8.0.1`.
+  validation compares against the published `8.0.1`, with the package hashes pinned in `scripts/baseline.json`.
 * Publishing is driven by stable version tags only (`v10.0.0`); pre-release tags are refused.
 
 ## 9. License

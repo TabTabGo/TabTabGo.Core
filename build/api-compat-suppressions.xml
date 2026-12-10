@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The complete list of intentional API breaks of 10.0.0 against 8.0.1-alpha-01 (the net8.0 assemblies).
+  The complete list of intentional API breaks of 10.0.0 against the published 8.0.1 (the net8.0 assemblies). The B4 and B37 entries are
+  breaks relative to 8.0.1-alpha-01 only; they are kept for that upgrade path.
   Every entry maps to a row of the breaking-change table (spec 6.4). Adding any other break fails the Release build
   (build/ApiCompat.targets); a new entry needs an architect-approved breaking-change row first.
 -->
@@ -23,7 +24,7 @@
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:TabTabGo.Data.EF.UnitOfWork.GetChanges</Target>
   </Suppression>
-  <!-- B37: ITenant.Settings and ISecurityService.GetClientId were removed after 8.0.1-alpha-01 was published -->
+  <!-- B37: ITenant.Settings and ISecurityService.GetClientId were removed after 8.0.1-alpha-01 was published (a break from 8.0.1-alpha-01 only, not from 8.0.1) -->
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:TabTabGo.Core.ITenant`1.get_Settings</Target>
