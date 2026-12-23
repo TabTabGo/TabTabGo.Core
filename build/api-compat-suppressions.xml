@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The complete list of intentional API breaks of 11.0.0 against the published 10.0.0 (the net10.0 assemblies). The retarget to net11.0 keeps
-  the public API (spec 6.4: no breaking-change row for 11.x), so the list is empty. Adding any entry fails review: a new entry needs an
+  The complete list of intentional API breaks of 11.0.x against the published 11.0.0. A patch release changes no public API (spec rev 9, R9-6), so the list is empty. Adding any entry fails review: a new entry needs an
   architect-approved breaking-change row first, and the gate (build/ApiCompat.targets) fails the Release build on any break not listed here.
 -->
 <Suppressions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
