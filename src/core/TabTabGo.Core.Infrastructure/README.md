@@ -7,7 +7,7 @@ namespace `TabTabGo.Core.Infrastructure.Data`, with the signatures that package 
 - `IGenericRepository<TEntity, TKey>`
 - `IUnitOfWork`
 
-so `using TabTabGo.Core.Infrastructure.Data;` keeps compiling against Core 8.0.1 (net8.0) without code changes.
+so `using TabTabGo.Core.Infrastructure.Data;` keeps compiling against Core 8.0.x (net8.0) without code changes.
 
 There is no implementation of these interfaces in this repository. `TabTabGo.Data.EF` implements the interfaces of
 `TabTabGo.Core.Data` (same names, different namespace and slightly different signatures) and does not reference this package.

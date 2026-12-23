@@ -101,7 +101,7 @@ public class ODataQueryRegressionTests
         return new ODataQueryOptions<RegressionItem>(new ODataQueryContext(Model, typeof(RegressionItem), feature.Path), httpContext.Request);
     }
 
-    // Mirrors BaseReadService: filter, then order by (case-insensitive resolver), then skip / top.
+    // Mirrors BaseReadService: filter, then order by (default resolver), then skip / top.
     private static int[] Run(string queryString)
     {
         var options = Options(queryString);
@@ -116,10 +116,7 @@ public class ODataQueryRegressionTests
         {
             var context = options.Context;
             var parser = new ODataQueryOptionParser(context.Model, context.ElementType, context.NavigationSource,
-                new Dictionary<string, string> { { "$orderby", options.OrderBy.RawValue } })
-            {
-                Resolver = new ODataUriResolver { EnableCaseInsensitive = true }
-            };
+                new Dictionary<string, string> { { "$orderby", options.OrderBy.RawValue } });
             var orderBy = new OrderByQueryOption(options.OrderBy.RawValue, context, parser);
             query = (IQueryable<RegressionItem>)orderBy.ApplyTo(query, Settings);
         }

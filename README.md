@@ -16,7 +16,7 @@ Dependency refresh only, no code change.
 - AspNetCore.OData 8.4.1. New default query limits: function-call depth 15, `matchesPattern` timeout 250 ms,
   select/expand nodes 500, request body 100 MB. Consumers pinned to OData 8.3.x must move to 8.4.1.
 - LinqKit.Core 1.3.2; LinqKit.Microsoft.EntityFrameworkCore 8.2.2; Newtonsoft.Json 13.0.4 (Infrastructure).
-- Consumers that pin EF Core (including Design/Tools) or Localization at 8.0.33 get NU1605 and must align to 8.0.34.
+- Consumers that pin EF Core or Localization at 8.0.33 get NU1605 and must align to 8.0.34. Align Microsoft.EntityFrameworkCore.Design / Tools to 8.0.34 as well (recommended, not enforced).
 
 ## What changed in 8.0.1
 
