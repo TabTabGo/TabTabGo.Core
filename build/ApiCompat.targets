@@ -14,14 +14,22 @@
     <EnableStrictModeForCompatibleTfms Condition="'$(_ApiCompatStrict)' == 'true'">true</EnableStrictModeForCompatibleTfms>
     <EnableStrictModeForCompatibleFrameworksInPackage Condition="'$(_ApiCompatStrict)' == 'true'">true</EnableStrictModeForCompatibleFrameworksInPackage>
     <EnableStrictModeForBaselineValidation Condition="'$(_ApiCompatStrict)' == 'true'">true</EnableStrictModeForBaselineValidation>
-    <!-- CP0003 (assembly version must be equal) is not API surface: the assembly version follows the package version, so a patch always differs. -->
-    <NoWarn Condition="'$(_ApiCompatStrict)' == 'true'">$(NoWarn);CP0003</NoWarn>
     <!-- The target framework folder of the baseline package and the reference packs the baseline was compiled against (SDK 10.0.405: global.json 10.0.401 + latestPatch in the v10.0.0 run 48491176903). -->
     <ApiCompatBaselineTfm Condition="'$(ApiCompatBaselineTfm)' == ''">net10.0</ApiCompatBaselineTfm>
     <ApiCompatBaselineRefPackVersion Condition="'$(ApiCompatBaselineRefPackVersion)' == ''">10.0.16</ApiCompatBaselineRefPackVersion>
     <!-- Restore-time condition: no Configuration, so a plain `dotnet restore` downloads the reference packs and baseline packages. -->
     <_ApiCompatRestore Condition="'$(ApiCompatGate)' == 'true' and '$(IsPackable)' != 'false' and '$(EnablePackageValidation)' == 'true' and '$(PackageValidationBaselineVersion)' != ''">true</_ApiCompatRestore>
     <_ApiCompatActive Condition="'$(_ApiCompatRestore)' == 'true' and '$(Configuration)' == 'Release'">true</_ApiCompatActive>
+  </PropertyGroup>
+
+  <!-- The custom gate below is the single baseline check: the SDK's own baseline validation would compare the same net10.0 asset a second time, non-strict and
+       with its own reference resolution. The SDK package validation keeps its in-package checks. -->
+  <ItemGroup Condition="'$(EnablePackageValidation)' == 'true'">
+    <PackageValidationBaselineFrameworkToIgnore Include="$(ApiCompatBaselineTfm)" />
+  </ItemGroup>
+  <!-- PKV008 only reports that the ignored baseline asset exists in the current package, which is the intent here. -->
+  <PropertyGroup Condition="'$(EnablePackageValidation)' == 'true'">
+    <NoWarn>$(NoWarn);PKV008</NoWarn>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_ApiCompatRestore)' == 'true'">

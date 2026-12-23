@@ -208,6 +208,16 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(rv.ReleaseError):
                 self.run_check(root)
 
+    def test_provisional_pins_are_refused_even_when_they_match(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, digest = self.setup(d, {})
+            config = root / "scripts" / "baseline.json"
+            config.write_text(json.dumps({"version": "8.0.1", "provisional": True, "sha256": {"TabTabGo.Lib": digest}}))
+            with self.assertRaisesRegex(rv.ReleaseError, "provisional"):
+                self.run_check(root)
+            config.write_text(json.dumps({"version": "8.0.1", "sha256": {"TabTabGo.Lib": digest}}))
+            self.run_check(root)
+
     def test_props_baseline_must_equal_the_pinned_version(self):
         with tempfile.TemporaryDirectory() as d:
             root, digest = self.setup(d, {})
