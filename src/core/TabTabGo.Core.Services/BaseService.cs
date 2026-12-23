@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Reflection;
 using LinqKit;
 using Microsoft.AspNetCore.JsonPatch;
+using Microsoft.AspNetCore.JsonPatch.Adapters;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 using Microsoft.Extensions.Logging;
 using TabTabGo.Core.Data;
@@ -576,14 +577,16 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         if (!IsValidToUpdate(current, out var errorMessage))
             throw new ApiException($"Failed to Update {typeof(TEntity).Name} '{id}'. {errorMessage}.", errorNumber: 4002, statusCode: HttpStatusCode.BadRequest);
         await PreUpdate(current, entity, cancellationToken);
-        entity.ApplyTo(current, error =>
+        Action<JsonPatchError> onError = error =>
         {
             if (error.Operation.OperationType != OperationType.Test &&
                 error.Operation.OperationType != OperationType.Invalid)
             {
                 HandleJsonOperator(error.Operation, error.AffectedObject);
             }
-        });
+        };
+        // the adapter overload runs every operation: JsonPatch 10.0.16 stops ApplyTo(target, callback) at the first reported error
+        entity.ApplyTo(current, new ObjectAdapter(entity.ContractResolver, onError), onError);
         EnsureExtraPropertiesWithinLimits(current);
         var updatedEntity = await CurrentRepository.UpdateAsync(current, cancellationToken) ?? current;
         await _unitOfWork.SaveChangesAsync(cancellationToken: cancellationToken);
@@ -685,6 +688,45 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             EnsurePathPatchable(operation.path, value);
             EnsurePathPatchable(operation.from, null);
         }
+
+        EnsureExtraPropertyKeysWithinLimits(changes);
+    }
+
+    // A document may name at most MaxExtraProperties distinct extra-property keys: refused before the entity is loaded, so a
+    // client cannot make the server apply hundreds of operations first. The bag the document produces is still checked after
+    // the apply (EnsureExtraPropertiesWithinLimits), which also sees the keys the entity already holds.
+    private static void EnsureExtraPropertyKeysWithinLimits(JsonPatchDocument<TEntity> changes)
+    {
+        var keys = new Dictionary<string, object?>();
+        foreach (var operation in changes.Operations)
+        {
+            if (operation.OperationType is OperationType.Add or OperationType.Replace
+                && ExtraPropertyKey(operation.path) is { } key)
+            {
+                keys[key] = null;
+            }
+        }
+
+        EntityPropertyGuard.EnsureWithinLimits(keys);
+    }
+
+    // The bag key an add / replace writes: the first segment of a path that is not a property of the entity (as
+    // HandleJsonOperator takes it), or the second segment of /extraProperties/{key}. Null when it writes a real property.
+    private static string? ExtraPropertyKey(string? path)
+    {
+        var segments = path?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var property = EntityPropertyGuard.ResolveProperty(typeof(TEntity), segments[0]);
+        if (property == null)
+        {
+            return segments[0];
+        }
+
+        return property.Name == nameof(IEntity.ExtraProperties) && segments.Length > 1 ? segments[1] : null;
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.JsonPatch;
+using Microsoft.AspNetCore.JsonPatch.Adapters;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OData.Query;
@@ -276,14 +277,16 @@ public class EntityControllerBase<TEntity, TKey, TViewModel, TCreateRequest, TUp
                 return (NotFoundEntity(id), null);
             }
 
-            changes.ApplyTo(entity, error =>
+            Action<JsonPatchError> onError = error =>
             {
                 if (error.Operation.OperationType != OperationType.Test &&
                     error.Operation.OperationType != OperationType.Invalid)
                 {
                     _currentService.HandleJsonOperator(error.Operation, error.AffectedObject);
                 }
-            });
+            };
+            // the adapter overload runs every operation: JsonPatch 10.0.16 stops ApplyTo(target, callback) at the first reported error
+            changes.ApplyTo(entity, new ObjectAdapter(changes.ContractResolver, onError), onError);
 
             // the operations add up in the entity's own bag: check the result, not each operation
             _currentService.EnsureExtraPropertiesWithinLimits(entity);
