@@ -349,10 +349,12 @@ public class ScopeAndBoundsTests : ServiceTestBase
         Assert.Equal("EXTRA_PROPERTIES_LIMIT", Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(101, "add", "/extraProperties/k")))).ErrorCode);
         service.EnsurePatchable(Doc(Keys(100, "add", "/extraProperties/k")));
 
-        // remove, test, copy and move are not counted
+        // remove, test and move are not counted; a copy never reaches the count (it is refused first)
         service.EnsurePatchable(Doc(Keys(150, "remove")));
         service.EnsurePatchable(Doc(Keys(150, "test")));
-        service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("copy", "/k" + i, (string?)"/name"))));
+        var copy = Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(1, "copy"))));
+        Assert.Equal("PATCH_OPERATION_NOT_SUPPORTED", copy.ErrorCode);
+        Assert.Equal(4007, copy.ErrorNumber);
         service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("move", "/k" + i, (string?)"/description"))));
 
         // a path that resolves to a property of the entity is not counted: exact, case-insensitive, [JsonPropertyName], [JsonProperty]

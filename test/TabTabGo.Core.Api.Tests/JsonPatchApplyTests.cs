@@ -207,28 +207,67 @@ public class JsonPatchApplyTests
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
-    // T-8 (characterisation, Q34): a failed test is reported and ignored, later operations still apply
+    // T-8: a failed test fails the whole document
     [Theory]
     [InlineData("minimal")]
     [InlineData("controller")]
-    public async Task Patch_FailedTestOperation_DoesNotStopLaterOperations(string mode)
+    public async Task Patch_FailedTestOperation_Is409_NothingPersisted(string mode)
     {
         await using var app = await Start(mode);
+        var before = await Stored(app, 2);
 
         var response = await Send(app, mode, 2, Doc(
+            "{\"op\":\"replace\",\"path\":\"/description\",\"value\":\"before\"}",
             "{\"op\":\"test\",\"path\":\"/name\",\"value\":\"not the name\"}",
-            "{\"op\":\"replace\",\"path\":\"/description\",\"value\":\"after\"}",
+            "{\"op\":\"replace\",\"path\":\"/price\",\"value\":12345}",
             Add("/k0", 0)));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = await Body(response);
+        Assert.Equal("PATCH_TEST_FAILED", body.GetProperty("code").GetString());
+        Assert.Equal(4005, body.GetProperty("number").GetInt32());
+        var message = body.GetProperty("message").GetString()!;
+        Assert.Contains("/name", message);
+        Assert.DoesNotContain(before.Name, message);
         var stored = await Stored(app, 2);
-        Assert.Equal("after", stored.Description);
-        Assert.True(stored.ExtraProperties.ContainsKey("k0"));
+        Assert.Equal(before.Description, stored.Description);
+        Assert.Equal(before.Price, stored.Price);
+        Assert.Empty(stored.ExtraProperties);
     }
 
-    // T-9 (characterisation, Q34): copy / move to an unknown path write nothing; a move still clears its source
+    // T-16
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_PassingTest_AppliesTheRest(string mode)
+    {
+        await using var app = await Start(mode);
+        var name = (await Stored(app, 2)).Name;
+
+        var response = await Send(app, mode, 2, Doc(
+            "{\"op\":\"test\",\"path\":\"/name\",\"value\":" + JsonSerializer.Serialize(name) + "}",
+            "{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"renamed\"}"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("renamed", (await Stored(app, 2)).Name);
+    }
+
+    // T-17: a test on a path that is not an entity property cannot pass
     [Fact]
-    public async Task Patch_CopyOrMoveToUnknownPath_WritesNothingToTheBag()
+    public async Task Patch_TestOnTopLevelExtraPropertyPath_Is409()
+    {
+        await using var app = await Start("minimal");
+
+        var response = await Send(app, "minimal", 2, Doc(Add("/k0", 1), "{\"op\":\"test\",\"path\":\"/k0\",\"value\":1}"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("PATCH_TEST_FAILED", (await Body(response)).GetProperty("code").GetString());
+        Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    // T-9 (characterisation, Q34): move to an unknown path writes nothing to the bag; the source is still cleared
+    [Fact]
+    public async Task Patch_MoveToUnknownPath_WritesNothingToTheBag()
     {
         await using var app = await Start("minimal");
         await using (var context = app.Db.CreateContext())
@@ -237,9 +276,7 @@ public class JsonPatchApplyTests
             await context.SaveChangesAsync(Ct);
         }
 
-        var response = await Send(app, "minimal", 2, Doc(
-            "{\"op\":\"copy\",\"from\":\"/name\",\"path\":\"/copied\"}",
-            "{\"op\":\"move\",\"from\":\"/description\",\"path\":\"/moved\"}"));
+        var response = await Send(app, "minimal", 2, Doc("{\"op\":\"move\",\"from\":\"/description\",\"path\":\"/moved\"}"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var stored = await Stored(app, 2);
@@ -247,19 +284,69 @@ public class JsonPatchApplyTests
         Assert.Null(stored.Description);
     }
 
-    // T-10 (characterisation, Q34): an unknown operation name stops the later operations; the earlier ones stay applied
-    [Fact]
-    public async Task Patch_UnknownOperationName_StopsLaterOperations()
+    // T-10: an unknown operation name fails the whole document
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_UnknownOperationName_Is400_NothingPersisted(string mode)
     {
-        await using var app = await Start("minimal");
+        await using var app = await Start(mode);
 
-        var response = await Send(app, "minimal", 2, Doc(
+        var response = await Send(app, mode, 2, Doc(
             Add("/k0", 0),
             "{\"op\":\"bogus\",\"path\":\"/k1\",\"value\":1}",
             Add("/k2", 2)));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(new[] { "k0" }, (await Stored(app, 2)).ExtraProperties.Keys);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await Body(response);
+        Assert.Equal("INVALID_PATCH_DOCUMENT", body.GetProperty("code").GetString());
+        Assert.Equal(4006, body.GetProperty("number").GetInt32());
+        Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    // T-15: copy is refused before the entity is loaded
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_Copy_IsRefusedBeforeLoad(string mode)
+    {
+        var spy = new LoadSpy();
+        await using var app = await Start(mode, services => services
+            .AddScoped<IBaseService<Product, int>>(sp => new SpyProductService(spy, sp.GetRequiredService<IUnitOfWork>(),
+                sp.GetRequiredService<ILogger<BaseService<Product, int>>>())));
+
+        foreach (var copy in new[]
+                 {
+                     "{\"op\":\"copy\",\"from\":\"/name\",\"path\":\"/description\"}",
+                     "{\"op\":\"copy\",\"from\":\"/name\",\"path\":\"/k0\"}",
+                     "{\"op\":\"copy\",\"from\":\"/extraProperties/a\",\"path\":\"/extraProperties/a/b\"}",
+                 })
+        {
+            var response = await Send(app, mode, 2, Doc(Add("/k1", 1), copy));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await Body(response);
+            Assert.Equal("PATCH_OPERATION_NOT_SUPPORTED", body.GetProperty("code").GetString());
+            Assert.Equal(4007, body.GetProperty("number").GetInt32());
+        }
+
+        Assert.Equal(0, spy.Loads);
+        Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    [Fact]
+    public async Task Patch_ManyCopies_AreRefusedWithBoundedAllocation()
+    {
+        await using var app = await Start("minimal");
+        var operations = new List<string> { "{\"op\":\"add\",\"path\":\"/extraProperties/a\",\"value\":{\"x\":1}}" };
+        operations.AddRange(Enumerable.Range(0, 30).Select(i => "{\"op\":\"copy\",\"from\":\"/extraProperties/a\",\"path\":\"/extraProperties/a/y" + i + "\"}"));
+        var before = GC.GetTotalAllocatedBytes();
+
+        var response = await Send(app, "minimal", 2, Doc(operations.ToArray()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(GC.GetTotalAllocatedBytes() - before < 50_000_000);
+        Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
     // T-11

@@ -123,6 +123,64 @@ public class JsonPatchServiceTests : ServiceTestBase
         Assert.Empty(await Bag(6));
     }
 
+    // T-8
+    [Fact]
+    public async Task Update_JsonPatch_FailedTestOperation_Is409_NothingPersisted()
+    {
+        var ex = await Assert.ThrowsAsync<TabTabGo.Core.Exceptions.ApiException>(() => Service.Update(6,
+            Document(("replace", "/description", "before"), ("test", "/name", "not the name"), ("add", "/k0", 0)), Ct));
+
+        Assert.Equal(HttpStatusCode.Conflict, ex.HttpStatusCode);
+        Assert.Equal("PATCH_TEST_FAILED", ex.ErrorCode);
+        Assert.Equal(4005, ex.ErrorNumber);
+        Assert.Contains("/name", ex.Message);
+        await using var fresh = Db.CreateContext();
+        var stored = (await fresh.Products.FindAsync(new object[] { 6 }, Ct))!;
+        Assert.NotEqual("before", stored.Description);
+        Assert.Empty(stored.ExtraProperties);
+    }
+
+    // T-10
+    [Fact]
+    public async Task Update_JsonPatch_UnknownOperationName_Is400_NothingPersisted()
+    {
+        var ex = await Assert.ThrowsAsync<TabTabGo.Core.Exceptions.ApiException>(() => Service.Update(6,
+            Document(("add", "/k0", 0), ("bogus", "/k1", 1), ("add", "/k2", 2)), Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.HttpStatusCode);
+        Assert.Equal("INVALID_PATCH_DOCUMENT", ex.ErrorCode);
+        Assert.Equal(4006, ex.ErrorNumber);
+        Assert.Empty(await Bag(6));
+    }
+
+    // T-15: an id that does not exist would be a 404 if the entity were loaded first
+    [Fact]
+    public async Task Update_JsonPatch_Copy_IsRefusedBeforeLoad()
+    {
+        var ex = await Assert.ThrowsAsync<TabTabGo.Core.Exceptions.ApiException>(() => Service.Update(999,
+            Document(("add", "/k0", 0), ("copy", "/description", null)), Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.HttpStatusCode);
+        Assert.Equal("PATCH_OPERATION_NOT_SUPPORTED", ex.ErrorCode);
+        Assert.Equal(4007, ex.ErrorNumber);
+    }
+
+    // T-16
+    [Fact]
+    public async Task Update_JsonPatch_PassingTest_AppliesTheRest()
+    {
+        string name;
+        await using (var before = Db.CreateContext())
+        {
+            name = (await before.Products.FindAsync(new object[] { 6 }, Ct))!.Name;
+        }
+
+        await Service.Update(6, Document(("test", "/name", name), ("replace", "/name", "renamed")), Ct);
+
+        await using var fresh = Db.CreateContext();
+        Assert.Equal("renamed", (await fresh.Products.FindAsync(new object[] { 6 }, Ct))!.Name);
+    }
+
     private async Task SeedBag(int id, int count)
     {
         await using var context = Db.CreateContext();
