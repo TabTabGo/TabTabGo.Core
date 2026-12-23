@@ -27,7 +27,7 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 > properties that the body does not contain, as before. The scoping of the PATCH lookup is unchanged in 8.1.0.
 
 - **Public API added (nothing removed or changed):** `TabTabGo.Core.Extensions.EntityPropertyGuard`; the default interface methods
-  `EnsurePatchable(JsonPatchDocument)`, `EnsurePatchable(JsonPatchDocument, scope)` and `EnsureExtraPropertiesWithinLimits(entity)` on
+  `EnsurePatchable(JsonPatchDocument)`, `EnsurePatchable(JsonPatchDocument, scope)`, `EnsureExtraPropertiesWithinLimits(entity)` and `ApplyJson(JsonObject, entity)` on
   `IBaseService`; their overrides and the protected hooks `IsProtectedProperty` and `IsScopeDefiningProperty` on `BaseService`.
   A class that implements `IBaseService` itself keeps compiling and gets no-op defaults, so it owns its patch checks.
 - **New overload** `JsonExtensions.Populate(JsonNode, T, Func<string, bool>?)` copies like the two-argument `Populate` but skips an

@@ -382,7 +382,7 @@ public class ErrorLeakTests
                 return Task.FromResult(true);
             }
 
-            if (name is "EnsurePatchable" or "EnsureExtraPropertiesWithinLimits" or "HandleJsonOperator")
+            if (name is "EnsurePatchable" or "EnsureExtraPropertiesWithinLimits" or "HandleJsonOperator" or "ApplyJson")
             {
                 return null;
             }

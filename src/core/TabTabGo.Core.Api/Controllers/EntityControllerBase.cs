@@ -390,7 +390,7 @@ public class EntityControllerBase<TEntity, TKey, TViewModel, TCreateRequest, TUp
         var entity = await _currentService.GetByKey(id, cancellationToken: cancellationToken);
         //var entityViewModel = _mapper.Map<Entity>(entity);
 
-        changes.Populate(entity, null);
+        _currentService.ApplyJson(changes, entity);
 
         var validationResult = await _validateService.Validate(entity, cancellationToken);
         if (!validationResult.IsValid)

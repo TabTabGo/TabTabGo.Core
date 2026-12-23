@@ -35,6 +35,15 @@ public interface IBaseService<TEntity, TKey> :IBaseReadService<TEntity, TKey> wh
     void EnsurePatchable(JsonPatchDocument<TEntity> changes, Expression<Func<TEntity, bool>>? scope) => EnsurePatchable(changes);
 
     /// <summary>
+    /// Merges a partial JSON object into an entity the way <see cref="Update(TKey, JsonObject, CancellationToken)"/> does: the
+    /// entity's protected properties are skipped. The default implementation uses the default rules; <c>BaseService</c> uses its
+    /// own <c>IsProtectedProperty</c>.
+    /// </summary>
+    /// <param name="changes">The partial entity</param>
+    /// <param name="entity">The entity to change</param>
+    void ApplyJson(JsonObject changes, TEntity entity) => Extensions.JsonExtensions.Populate(changes, entity, null);
+
+    /// <summary>
     /// Checks the extra properties of an entity after a client patch was applied to it: key count, key length and value
     /// size. Call it before saving. The default implementation accepts everything.
     /// </summary>

@@ -102,15 +102,21 @@ public sealed class PatchStore
 }
 
 /// <summary>A service over fakes: the entity it loads, the loads and the saves are counted.</summary>
-public sealed class PatchService : BaseService<PatchEntity, int>
+public class PatchService : BaseService<PatchEntity, int>
 {
-    private PatchService(IUnitOfWork unitOfWork, PatchRepository repository, PatchStore store)
+    protected PatchService(IUnitOfWork unitOfWork, PatchRepository repository, PatchStore store)
         : base(unitOfWork, repository, NullLogger<BaseService<PatchEntity, int>>.Instance)
     {
         Store = store;
     }
 
     public PatchStore Store { get; }
+
+    /// <summary>Property names this service protects on top of the default rule (a tenant column, for example).</summary>
+    public HashSet<string> ExtraProtected { get; } = new();
+
+    protected override bool IsProtectedProperty(string propertyName) =>
+        ExtraProtected.Contains(propertyName) || base.IsProtectedProperty(propertyName);
 
     public static PatchService Create(PatchEntity? entity = null)
     {

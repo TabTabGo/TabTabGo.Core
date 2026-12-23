@@ -566,6 +566,11 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         }
     }
 
+    /// <summary>Merges a partial JSON object into an entity; the properties this service protects are skipped.</summary>
+    /// <param name="changes">The partial entity</param>
+    /// <param name="entity">The entity to change</param>
+    public virtual void ApplyJson(JsonObject changes, TEntity entity) => changes.Populate(entity, IsProtectedProperty);
+
     /// <summary>Checks the extra properties of an entity after a patch was applied: key count, key length and value size.</summary>
     /// <param name="entity">The patched entity</param>
     public virtual void EnsureExtraPropertiesWithinLimits(TEntity entity)
