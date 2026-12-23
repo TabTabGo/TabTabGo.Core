@@ -335,7 +335,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         if (!IsValidToUpdate(CurrentEntity, out string errorMessage))
             throw new ApiException($"Failed to Update {CurrentEntity.ToString()}. {errorMessage}.", errorNumber: 4002);
         await PreUpdate(CurrentEntity, entity, cancellationToken);
-        entity.Populate<TEntity>(CurrentEntity);
+        entity.Populate<TEntity>(CurrentEntity, IsProtectedProperty);
         var updatedEntity = await CurrentRepository.UpdateAsync(CurrentEntity, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken: cancellationToken);
         await PostUpdate(updatedEntity, cancellationToken);

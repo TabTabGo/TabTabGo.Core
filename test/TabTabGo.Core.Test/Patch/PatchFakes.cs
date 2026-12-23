@@ -151,4 +151,7 @@ public sealed class PatchService : BaseService<PatchEntity, int>
     public override Expression<Func<PatchEntity, bool>> GetKeyPredicate(int id) => e => e.Id == id;
 
     public override int GetKey(PatchEntity entity) => entity.Id;
+
+    // the fake repository has no queryable to ask
+    public override Task<bool> Exists(int id, CancellationToken cancellationToken = default) => Task.FromResult(true);
 }

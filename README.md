@@ -22,12 +22,17 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 > can no longer be changed through PATCH. **Known limitation:** property protection checks the first segment of a path against the
 > service's entity type. A patch that reaches a related entity through a property that is not itself an entity, or a property
 > declared only on a derived entity type served through a base-type service, is not guarded yet. The JSON-object update path
-> (`PatchEntityByJson`, `Update(id, JsonObject)`) and the scoping of the PATCH lookup are unchanged in 8.1.0.
+> (`PatchEntityByJson`, `Update(id, JsonObject)`) no longer changes the key, the audit fields, `IsEnabled`, related entities or
+> hidden properties. They are ignored, not refused, so clients that send the whole object keep working. It still replaces
+> properties that the body does not contain, as before. The scoping of the PATCH lookup is unchanged in 8.1.0.
 
 - **Public API added (nothing removed or changed):** `TabTabGo.Core.Extensions.EntityPropertyGuard`; the default interface methods
   `EnsurePatchable(JsonPatchDocument)`, `EnsurePatchable(JsonPatchDocument, scope)` and `EnsureExtraPropertiesWithinLimits(entity)` on
   `IBaseService`; their overrides and the protected hooks `IsProtectedProperty` and `IsScopeDefiningProperty` on `BaseService`.
   A class that implements `IBaseService` itself keeps compiling and gets no-op defaults, so it owns its patch checks.
+- **New overload** `JsonExtensions.Populate(JsonNode, T, Func<string, bool>?)` copies like the two-argument `Populate` but skips an
+  entity's protected properties. The two-argument `Populate` is unchanged and still copies every property; on 10.x it merges only
+  the properties present in the body.
 - **Errors keep the 8.x shape:** `{ Message, Code }`.
 - **Package validation** now compares every package with the published 8.0.2: an addition passes, a removal or break fails the pack.
 - A screen that patches `IsEnabled` now gets 400 and must stop sending it.
