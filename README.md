@@ -9,10 +9,58 @@ ASP.NET Core **entity routes**, middlewares, and a JSON layer that works with bo
 | Line | Runtime | Package version | Notes |
 |---|---|---|---|
 | **8.x** | .NET 8 (support ends 2026-11-10) | 8.0.1 | bridge release: vulnerable packages cleared; security fix: exceptions are no longer serialised to API clients (R4-2) |
-| 10.x | .NET 10 (LTS to 2028-11-14) | 10.0.0 | every package latest stable, all known bugs fixed, STJ + Newtonsoft interop, full tests |
-| **11.x** (this branch) | .NET 11 (GA) | **11.0.0** | retarget of 10.x: net11.0, EF Core 11, latest packages, same API and behaviour |
+| 10.x | .NET 10 (LTS to 2028-11-14) | 10.0.1 | every package latest stable, all known bugs fixed, STJ + Newtonsoft interop, full tests |
+| **11.x** (this branch) | .NET 11 (GA) | **11.0.1** | retarget of 10.x: net11.0, EF Core 11, latest packages, same API and behaviour |
 
 Everything below describes the 11.x line (identical to 10.x apart from the target framework and package majors). The TFM is `net11.0` only; there is no multi-targeting.
+
+## What changed in 11.0.1
+
+> **TabTabGo.Core 10.0.0 and 11.0.0 can lose PATCH data silently with Microsoft.AspNetCore.JsonPatch 10.0.16 / 11.0.1 or later;
+> fixed in 10.0.1 and 11.0.1.** JsonPatch 10.0.16 and 11.0.1 stop applying a patch document after the first error that the
+> document's error callback receives. Core 10.0.0 and 11.0.0 use that callback to store values sent to paths that are not entity
+> properties in `ExtraProperties`. An application on Core 10.0.0 or 11.0.0 that resolves the newer JsonPatch, directly or through a
+> package such as `Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.16 / 11.0.1, answers a PATCH with several such operations with
+> 200 OK but stores only the first of them and skips every later operation in the document, known properties included; no error is
+> returned or logged. The extra-property limits still hold. Move all TabTabGo.Core packages to 10.0.1 / 11.0.1, which apply every
+> operation in order on every JsonPatch version (they require JsonPatch 10.0.16 / 11.0.1). Until you can, keep JsonPatch at 10.0.14 /
+> 11.0.0 (check with `dotnet list package --include-transitive`). If your own code calls `JsonPatchDocument.ApplyTo(target,
+> errorCallback)` and expects the callback to let the patch continue, call `ApplyTo(target, new ObjectAdapter(document.ContractResolver,
+> errorCallback), errorCallback)` instead. The JsonPatch change does not affect TabTabGo.Core 8.x.
+>
+> **Security changes in 10.0.1 / 11.0.1 (behaviour changes):** the PATCH routes and `BaseService.Update` now accept the JSON Patch
+> operations `add`, `replace` and `remove` only. A document that contains `test`, `copy` or `move` is refused with 400
+> `PATCH_OPERATION_NOT_SUPPORTED` (4007), and one with an unknown operation with 400 `INVALID_PATCH_DOCUMENT` (4006), before
+> anything is read or changed. In earlier Core versions, 8.x included, these operations could be misused against the server or its
+> data. The TabTabGo frontend framework sends only `add`, `replace` and `remove`. After a refused update, do not save the same unit
+> of work in that request. Operation names must be exactly `add`, `replace` or `remove` (case is ignored); a document with more than
+> 1,000 operations is refused with 400 `PATCH_TOO_MANY_OPERATIONS` (4008); values sent to paths that are not
+> properties are stored only on the entity the request addresses; and property protection also applies to names set by a custom JSON
+> naming strategy. **Known limitation:** property protection checks the first segment of a path against the service's entity type. A
+> patch that reaches a related entity through a property that is not itself an entity, or a property declared only on a derived
+> entity type served through a base-type service, is not guarded yet. Such services can refuse those paths in their `EnsurePatchable`
+> override, or keep those entities off the generic PATCH routes. Full path checks are planned for 10.1.0. Also new in 10.0.1 /
+> 11.0.1: a document that names more than 100 extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is
+> applied.
+
+- **PATCH:** `EntityControllerBase`, `MapEntityRoutes` and `BaseService.Update(id, JsonPatchDocument)` apply every operation in
+  document order; a JsonPatch error is handed to the extra-properties handler and the patch continues. The package floor is now
+  `Microsoft.AspNetCore.JsonPatch` 11.0.1; the tests run on 11.0.1 and on 11.0.0.
+- **Extra-property keys:** a document may name at most 100 distinct keys (`add` / `replace` on a path that is not an entity property,
+  or on `/extraProperties/{key}`); more is refused with 400 `EXTRA_PROPERTIES_LIMIT` before the entity is loaded. Two narrow
+  differences from 11.0.0 on JsonPatch 11.0.0: a document that names more than 100 distinct keys is refused even if it removes keys in
+  between so the bag would never exceed 100, and a document that breaks this limit **and** names a scope-defining property now answers
+  `EXTRA_PROPERTIES_LIMIT` instead of `PROTECTED_PROPERTY`. Both are 400 and nothing is saved either way.
+- **Packages refreshed:** Localization.Abstractions, EF Core and EF Core Relational (and Sqlite / InMemory for the tests) 11.0.1;
+  AspNetCore.OData 9.7.1 (new default query limits: function-call depth 15, `matchesPattern` timeout 250 ms, select/expand nodes 500,
+  request body 100 MB); LinqKit.Core 1.3.2; the test tooling.
+- **PATCH operations:** only `add`, `replace` and `remove` are accepted, matched by exact name; `test`, `copy` and `move` answer
+  400 (4007), any other operation text 400 (4006), more than 1,000 operations 400 (4008), and the database is unchanged. The rule is applied by the routes and by `BaseService.Update`, so it holds
+  for any `IBaseService` behind them; a service that does not derive from `BaseService` still owns its other patch checks.
+- **After a refused update, do not save that unit of work in the same request.** Core never saves after a refusal, but the tracked
+  entity can hold the partial change in memory; a host that catches the error and then saves the same context would persist it.
+- **No public API change.** The build compares the packages with the published 11.0.0 in strict mode (a patch can neither remove nor
+  add public API).
 
 ## 2. Packages
 
@@ -149,7 +197,7 @@ compares the text of the elements: `column.exist('//*[text() = sql:variable("@p0
 
 * **DELETE is a soft delete**: it sets `IsEnabled = false`. The row stays, and GET by id and search still return it unless
   your scope criteria or a query filter exclude disabled entities.
-* **PATCH guards.** A patch cannot touch the key, the audit fields, `IsEnabled` or related entities (400
+* **PATCH guards.** A patch cannot touch the key, the audit fields, `IsEnabled` or related entities (through the entity's own properties; see the 11.0.1 known limitation) (400
   `PROTECTED_PROPERTY`; names are resolved to the CLR property first, so `tenant_id`, `TENANTID` and `tenantid` are the same
   property). Override `IsProtectedProperty` in your service to protect more, for example a tenant column. Adding extra
   properties is bounded (100 keys, 100-character names, 16 384-character values). After the patch the entity must still
@@ -368,9 +416,9 @@ becomes `ApiException`; `ISecurityService` and `IParseClaimsPrincipal` are gener
   language version, nullable, NuGet audit (vulnerabilities fail the build) and package metadata;
   `Directory.Packages.props` holds every package version (central package management).
 * `dotnet build -c Release -warnaserror` must be clean. `dotnet pack -c Release` produces the six packages; package
-  validation: the ApiCompat gate (`build/ApiCompat.targets`) compares against the published `10.0.0`, hashes pinned in `scripts/baseline.json`
-  (the SDK's own package validation ignores the net10.0 baseline asset). Nothing is suppressed:
-  11.0.0 has no API break against 10.0.0 (the retarget keeps the public API).
+  validation: the ApiCompat gate (`build/ApiCompat.targets`) compares against the latest published release of the line (`11.0.0`), hashes
+  pinned in `scripts/baseline.json`; a patch release is validated in strict mode (no public API added or removed). CI also runs the
+  tests on the previous JsonPatch (`-p:TtgJsonPatchVersion=11.0.0`).
 * Publishing is driven by stable version tags only (`v11.0.0`); pre-release tags are refused.
 
 ## 9. License
