@@ -9,7 +9,7 @@
     <Copyright>TabTabGo</Copyright>
     <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
     <PackageTags>ASP.Net Api core</PackageTags>
-    <PackageReleaseNotes>Upgrade to .net 8</PackageReleaseNotes>
+    <PackageReleaseNotes>See README: What changed in 8.0.2</PackageReleaseNotes>
     <PackageIcon>logo@32.png</PackageIcon>
     <LangVersion>default</LangVersion>
     <Version>8.0.2</Version>

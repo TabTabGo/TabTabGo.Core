@@ -11,7 +11,7 @@
     <PackageIcon>logo@32.png</PackageIcon>
     <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
     <PackageTags>Core. Utilities, Interfaces </PackageTags>
-    <PackageReleaseNotes>Upgrade to .Net 8</PackageReleaseNotes>
+    <PackageReleaseNotes>See README: What changed in 8.0.2</PackageReleaseNotes>
     <LangVersion>default</LangVersion>
     <Version>8.0.2</Version>
   </PropertyGroup>
