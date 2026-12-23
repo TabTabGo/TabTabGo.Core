@@ -272,10 +272,10 @@ public class ScopeAndBoundsTests : ServiceTestBase
     }
 
     [Fact]
-    public void EnsurePatchable_MoveAndCopyFromProtectedProperty_IsRejected()
+    public void EnsurePatchable_MoveFromProtectedProperty_IsRejected()
     {
         var patch = new JsonPatchDocument<Product>();
-        patch.Operations.Add(new Operation<Product>("copy", "/name", "/tenant_id"));
+        patch.Operations.Add(new Operation<Product>("move", "/name", "/tenant_id"));
 
         Assert.Throws<ApiException>(() => new StrictService(UnitOfWork).EnsurePatchable(patch));
     }
@@ -317,6 +317,47 @@ public class ScopeAndBoundsTests : ServiceTestBase
         Assert.Equal("PROTECTED_PROPERTY", Assert.Throws<ApiException>(() => service.EnsurePatchable(whole)).ErrorCode);
         Assert.Equal("EXTRA_PROPERTIES_LIMIT", Assert.Throws<ApiException>(() => service.EnsurePatchable(tooBig)).ErrorCode);
         service.EnsurePatchable(fine);
+    }
+
+    // T-7 (spec rev 9, R9-2): a document may name at most 100 distinct extra-property keys
+    [Fact]
+    public void EnsurePatchable_CountsDistinctKeys()
+    {
+        var service = new TestProductService(UnitOfWork, NullLogger<BaseService<Product, int>>.Instance);
+        static JsonPatchDocument<Product> Doc(IEnumerable<(string Op, string Path, string? From)> operations)
+        {
+            var patch = new JsonPatchDocument<Product>();
+            foreach (var (op, path, from) in operations)
+            {
+                patch.Operations.Add(new Operation<Product>(op, path, from, 1));
+            }
+
+            return patch;
+        }
+
+        static IEnumerable<(string, string, string?)> Keys(int count, string op = "add", string prefix = "/k") =>
+            Enumerable.Range(0, count).Select(i => (op, prefix + i, (string?)null));
+
+        // 150 operations on 2 keys count as 2
+        service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("add", "/k" + i % 2, (string?)null))));
+        // 100 distinct pass; 101 pass the per-operation loop (no protected name, no big value) but not the count
+        service.EnsurePatchable(Doc(Keys(100)));
+        var tooMany = Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(101))));
+        Assert.Equal("EXTRA_PROPERTIES_LIMIT", tooMany.ErrorCode);
+        Assert.Equal(5001, tooMany.ErrorNumber);
+        Assert.Equal("EXTRA_PROPERTIES_LIMIT", Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(101, "replace")))).ErrorCode);
+        Assert.Equal("EXTRA_PROPERTIES_LIMIT", Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(101, "add", "/extraProperties/k")))).ErrorCode);
+        service.EnsurePatchable(Doc(Keys(100, "add", "/extraProperties/k")));
+
+        // remove, test, copy and move are not counted (the operation rule itself is at the routes and in Update)
+        service.EnsurePatchable(Doc(Keys(150, "remove")));
+        service.EnsurePatchable(Doc(Keys(150, "test")));
+        service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("copy", "/k" + i, (string?)"/name"))));
+        service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("move", "/k" + i, (string?)"/description"))));
+
+        // a path that resolves to a property of the entity is not counted: exact, case-insensitive, [JsonPropertyName], [JsonProperty]
+        var known = new[] { "/name", "/NAME", "/description", "/price", "/tenant_id", "/TENANT_ID" };
+        service.EnsurePatchable(Doc(Keys(100).Concat(known.Select(p => ("replace", p, (string?)null)))));
     }
 
     [Fact]
@@ -776,6 +817,31 @@ public class ScopeAndBoundsTests : ServiceTestBase
 
     private static JsonPatchDocument<Product> PatchOf(string path) =>
         new(new List<Operation<Product>> { new("replace", path, null, "x") }, new Newtonsoft.Json.Serialization.DefaultContractResolver());
+
+    // T-22: protection follows the names the document's naming strategy binds
+    private static JsonPatchDocument<Product> SnakeCase(params (string Op, string Path)[] operations) =>
+        new(operations.Select(o => new Operation<Product>(o.Op, o.Path, null, "x")).ToList(),
+            new Newtonsoft.Json.Serialization.DefaultContractResolver { NamingStrategy = new Newtonsoft.Json.Serialization.SnakeCaseNamingStrategy() });
+
+    [Fact]
+    public void EnsurePatchable_RespectsTheDocumentsNamingStrategy()
+    {
+        foreach (var path in new[] { "/created_by", "/is_enabled", "/hidden_not_mapped", "/extra_properties" })
+        {
+            var ex = Assert.Throws<ApiException>(() => Service.EnsurePatchable(SnakeCase(("replace", path))));
+            Assert.Equal("PROTECTED_PROPERTY", ex.ErrorCode);
+        }
+
+        var scoped = Assert.Throws<ApiException>(() => Service.EnsurePatchable(SnakeCase(("replace", "/category_id")), p => p.Category!.Name == "Hardware"));
+        Assert.Equal("PROTECTED_PROPERTY", scoped.ErrorCode);
+
+        Service.EnsurePatchable(SnakeCase(("replace", "/name"), ("add", "/unknown_key")));
+        Service.EnsurePatchable(SnakeCase(("replace", "/category_id")));
+
+        // a name the resolver binds to a property is not an extra-property key
+        var operations = Enumerable.Range(0, 100).Select(i => ("add", "/k" + i)).Append(("replace", "/category_id")).ToArray();
+        Service.EnsurePatchable(SnakeCase(operations));
+    }
 
     [Fact]
     public void EnsurePatchable_ScopedPatchOfAScopeMember_IsRejected()

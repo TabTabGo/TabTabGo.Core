@@ -197,14 +197,18 @@ def check_not_published(package_ids, version: str, status=_status) -> None:
 def check_baseline(root: pathlib.Path, config_path: pathlib.Path, packages_dir: pathlib.Path) -> None:
     """The ApiCompat baseline the build compared against must be a published stable package with a pinned SHA-256.
 
-    scripts/baseline.json holds {"version": "<published version>", "sha256": {"<PackageId>": "<hex>"}}. The pins are EMPTY until
-    the baseline line is published and the hashes are recorded: until then a release fails closed.
+    scripts/baseline.json holds {"version": "<published version>", "sha256": {"<PackageId>": "<hex>"}}. The pins are refused while they are EMPTY or
+    marked "provisional" (taken from a CI artifact): until the hashes of the published packages are recorded, a release fails closed.
     """
     config = json.loads(config_path.read_text(encoding="utf-8"))
     version = config.get("version", "")
     pins = config.get("sha256", {})
     if not STABLE_VERSION_RE.fullmatch(version):
         raise ReleaseError(f"{config_path} must name a stable published baseline version, found {version!r}")
+    if config.get("provisional"):
+        raise ReleaseError(
+            f"{config_path.name} is marked provisional: its hashes come from a CI artifact, not from the files nuget.org serves; "
+            "replace them with the hashes of the published packages and remove the provisional keys before a release")
     props_path = root / "Directory.Build.props"
     props = props_path.read_text(encoding="utf-8-sig")
     declared = _property(props, "PackageValidationBaselineVersion")
