@@ -34,9 +34,14 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 > anything is read or changed. In earlier Core versions, 8.x included, these operations could be misused against the server or its
 > data. The TabTabGo frontend framework sends only `add`, `replace` and `remove`. After a refused update, do not save the same unit
 > of work in that request. Operation names must be exactly `add`, `replace` or `remove` (case is ignored); a document with more than
-> 1,000 operations is refused with 400 `PATCH_TOO_MANY_OPERATIONS` (4008); a patch never writes to an entity other than the one it
-> addresses; and property protection also applies to names set by a custom JSON naming strategy. Also new in 10.0.1 / 11.0.1: a
-> document that names more than 100 extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied.
+> 1,000 operations is refused with 400 `PATCH_TOO_MANY_OPERATIONS` (4008); values sent to paths that are not
+> properties are stored only on the entity the request addresses; and property protection also applies to names set by a custom JSON
+> naming strategy. **Known limitation:** property protection checks the first segment of a path against the service's entity type. A
+> patch that reaches a related entity through a property that is not itself an entity, or a property declared only on a derived
+> entity type served through a base-type service, is not guarded yet. Such services can refuse those paths in their `EnsurePatchable`
+> override, or keep those entities off the generic PATCH routes. Full path checks are planned for 10.1.0. Also new in 10.0.1 /
+> 11.0.1: a document that names more than 100 extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is
+> applied.
 
 - **PATCH:** `EntityControllerBase`, `MapEntityRoutes` and `BaseService.Update(id, JsonPatchDocument)` apply every operation in
   document order; a JsonPatch error is handed to the extra-properties handler and the patch continues. The package floor is now
