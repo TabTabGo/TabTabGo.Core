@@ -11,8 +11,8 @@ using TabTabGo.Core.TestKit;
 namespace TabTabGo.Core.Api.Tests;
 
 /// <summary>
-/// A PATCH applies every operation of the document in order, whichever JsonPatch version the host resolves (10.0.14 and 10.0.16
-/// run the same assertions; spec rev 9, §0.4.4). The minimal-API routes and the MVC controller are both covered.
+/// A PATCH applies every operation of the document in order, whichever JsonPatch version the host resolves (the previous version and the
+/// current floor run the same assertions; spec rev 9, §0.4.4). The minimal-API routes and the MVC controller are both covered.
 /// </summary>
 public class JsonPatchApplyTests
 {

@@ -615,7 +615,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
                 HandleJsonOperator(error.Operation, error.AffectedObject);
             }
         };
-        // the adapter overload runs every operation: JsonPatch 10.0.16 stops ApplyTo(target, callback) at the first reported error
+        // the adapter overload runs every operation: newer JsonPatch versions (10.0.16, 11.0.1 and later) stop ApplyTo(target, callback) at the first reported error
         entity.ApplyTo(current, new ObjectAdapter(entity.ContractResolver, onError), onError);
         EnsureExtraPropertiesWithinLimits(current);
         var updatedEntity = await CurrentRepository.UpdateAsync(current, cancellationToken) ?? current;
