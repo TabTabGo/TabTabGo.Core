@@ -33,6 +33,13 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 - **New overload** `JsonExtensions.Populate(JsonNode, T, Func<string, bool>?)` copies like the two-argument `Populate` but skips an
   entity's protected properties. The two-argument `Populate` is unchanged and still copies every property; on 10.x it merges only
   the properties present in the body.
+- **If your own code calls `HandleJsonOperator` from an `ApplyTo` error callback**, it can now throw `ApiException` 400 `EXTRA_PROPERTIES_LIMIT` (5001) when an extra-property key or value exceeds the limits; handle it like any other `ApiException` and answer 400, and save nothing.
+- **Dependency floors (as in 8.0.2).** The packages require at least: Microsoft.AspNetCore.JsonPatch 8.0.34 and Microsoft.Extensions.Logging.Abstractions 8.0.3 (Core);
+  Microsoft.EntityFrameworkCore and Relational 8.0.34 and LinqKit.Microsoft.EntityFrameworkCore 8.2.2 (Data.EF); Microsoft.AspNetCore.OData 8.4.1,
+  Swashbuckle.AspNetCore 6.9.0 (Api); Microsoft.Extensions.Localization 8.0.34 / Localization.Abstractions 8.0.34, Caching.Abstractions 8.0.0, LinqKit.Core 1.3.2 and
+  Newtonsoft.Json 13.0.4 (Country, Infrastructure, Services). EF Core 8.0.34 itself brings EF Core Abstractions 8.0.34, Microsoft.Extensions.Caching.Memory 8.0.1,
+  Microsoft.Extensions.Logging 8.0.1 and DependencyInjection.Abstractions 8.0.2. Consumers that pin any of these packages must raise the pin to at least these versions
+  (a lower pin fails the restore with NU1605).
 - **Errors keep the 8.x shape:** `{ Message, Code }`.
 - **Package validation** now compares every package with the published 8.0.2: an addition passes, a removal or break fails the pack.
 - A screen that patches `IsEnabled` now gets 400 and must stop sending it.
