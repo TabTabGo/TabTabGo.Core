@@ -81,6 +81,34 @@ namespace TabTabGo.Core.Extensions
             }
         }
 
+        /// <summary>
+        /// Same as <see cref="Populate{T}(JsonNode, T)"/>, but an entity's protected properties are skipped (not refused): the key, the
+        /// audit fields, <c>IsEnabled</c>, related entities and properties hidden from serialization or the database mapping keep their
+        /// value. Properties that are not protected are copied as before, so a property absent from the body is still replaced.
+        /// </summary>
+        /// <param name="value">The JSON object</param>
+        /// <param name="target">The object to change</param>
+        /// <param name="isProtected">Your own rule for the name of a property; null uses <see cref="EntityPropertyGuard.IsProtected"/></param>
+        public static void Populate<T>(this JsonNode value, T target, Func<string, bool>? isProtected) where T : class
+        {
+            T? updatedObject = JsonSerializer.Deserialize<T>(value.ToString());
+
+            foreach (PropertyInfo property in typeof(T).GetProperties())
+            {
+                if (property is not { CanRead: true, CanWrite: true })
+                {
+                    continue;
+                }
+
+                if (target is IEntity && (isProtected?.Invoke(property.Name) ?? EntityPropertyGuard.IsProtected(typeof(T), property.Name)))
+                {
+                    continue;
+                }
+
+                property.SetValue(target, property.GetValue(updatedObject));
+            }
+        }
+
         public static JsonSerializerOptions? JsonOptions { get; } = SerializerEngine.JsonSerializationSettings;
 
         public static string Serialize(this JsonObject json)

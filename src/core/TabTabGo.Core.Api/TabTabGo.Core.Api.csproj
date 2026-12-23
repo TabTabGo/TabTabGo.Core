@@ -9,10 +9,13 @@
     <Copyright>TabTabGo</Copyright>
     <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
     <PackageTags>ASP.Net Api core</PackageTags>
-    <PackageReleaseNotes>See README: What changed in 8.0.2</PackageReleaseNotes>
+    <PackageReleaseNotes>See README: What changed in 8.1.0</PackageReleaseNotes>
     <PackageIcon>logo@32.png</PackageIcon>
     <LangVersion>default</LangVersion>
-    <Version>8.0.2</Version>
+    <Version>8.1.0</Version>
+    <!-- compared with the latest published release: an addition passes, a removal or a break fails the pack -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>8.0.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>

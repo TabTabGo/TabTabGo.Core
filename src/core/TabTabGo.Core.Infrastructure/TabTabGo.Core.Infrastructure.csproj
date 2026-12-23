@@ -13,7 +13,10 @@
     <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
     <PackageTags>Core, Infrastructure, Repository, UnitOfWork</PackageTags>
     <LangVersion>latest</LangVersion>
-    <Version>8.0.2</Version>
+    <Version>8.1.0</Version>
+    <!-- compared with the latest published release: an addition passes, a removal or a break fails the pack -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>8.0.2</PackageValidationBaselineVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1570;CS1571;CS1572;CS1573;CS1712</NoWarn>
   </PropertyGroup>
