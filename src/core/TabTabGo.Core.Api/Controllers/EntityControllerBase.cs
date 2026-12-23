@@ -268,17 +268,31 @@ public class EntityControllerBase<TEntity, TKey, TViewModel, TCreateRequest, TUp
 
         try
         {
+            if (changes.Operations.Count > 1000)
+            {
+                throw new ApiException("The JSON Patch document has more than 1000 operations.", statusCode: HttpStatusCode.BadRequest,
+                    code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
+            }
+
+            // only the exact operation names run: add, replace and remove
             foreach (var operation in changes.Operations)
             {
-                switch (operation.OperationType)
+                var name = operation.op;
+                if (string.Equals(name, "add", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "replace", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "remove", StringComparison.OrdinalIgnoreCase))
                 {
-                    case OperationType.Test or OperationType.Copy or OperationType.Move:
-                        throw new ApiException($"The JSON Patch operation '{operation.OperationType.ToString().ToLowerInvariant()}' is not supported.",
-                            statusCode: HttpStatusCode.BadRequest, code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
-                    case OperationType.Invalid:
-                        throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
-                            code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+                    continue;
                 }
+
+                if (string.Equals(name, "test", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "copy", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "move", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ApiException($"The JSON Patch operation '{name.ToLowerInvariant()}' is not supported.", statusCode: HttpStatusCode.BadRequest,
+                        code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+                }
+
+                throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                    code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
             }
 
             _currentService.EnsurePatchable(changes, GetFixCriteria);
