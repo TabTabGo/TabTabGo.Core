@@ -346,7 +346,7 @@ public static class SetupEntityRouters
                         service.HandleJsonOperator(error.Operation, error.AffectedObject);
                     }
                 };
-                // the adapter overload runs every operation: JsonPatch 10.0.16 stops ApplyTo(target, callback) at the first reported error
+                // the adapter overload runs every operation: newer JsonPatch versions (10.0.16, 11.0.1 and later) stop ApplyTo(target, callback) at the first reported error
                 changes.ApplyTo(entity, new ObjectAdapter(changes.ContractResolver, onError), onError);
 
                 // the operations add up in the entity's own bag: check the result, not each operation

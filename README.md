@@ -22,9 +22,11 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 > properties in `ExtraProperties`. An application on Core 10.0.0 or 11.0.0 that resolves the newer JsonPatch, directly or through a
 > package such as `Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.16 / 11.0.1, answers a PATCH with several such operations with
 > 200 OK but stores only the first of them and skips every later operation in the document, known properties included; no error is
-> returned or logged. The extra-property limits still hold. Move all TabTabGo.Core packages to 10.0.1 / 11.0.1, which apply every
-> operation in order on every JsonPatch version (they require JsonPatch 10.0.16 / 11.0.1). Until you can, keep JsonPatch at 10.0.14 /
-> 11.0.0 (check with `dotnet list package --include-transitive`). If your own code calls `JsonPatchDocument.ApplyTo(target,
+> returned or logged. The extra-property limits still hold. Move all TabTabGo.Core packages to 10.0.1 / 11.0.1, which apply every operation in order on every JsonPatch version (they
+> require JsonPatch 10.0.16 / 11.0.1) and so let a host take the patched `Microsoft.AspNetCore.Mvc.NewtonsoftJson` (10.0.16 /
+> 11.0.1). Keeping JsonPatch at 10.0.14 / 11.0.0 is only a short stopgap for hosts that cannot upgrade Core yet (check with
+> `dotnet list package --include-transitive`); it leaves `Microsoft.AspNetCore.Mvc.NewtonsoftJson` on versions affected by
+> CVE-2026-133292 (GHSA-ffhp-5cmr-mj35). If your own code calls `JsonPatchDocument.ApplyTo(target,
 > errorCallback)` and expects the callback to let the patch continue, call `ApplyTo(target, new ObjectAdapter(document.ContractResolver,
 > errorCallback), errorCallback)` instead. The JsonPatch change does not affect TabTabGo.Core 8.x.
 >
@@ -39,7 +41,7 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 > naming strategy. **Known limitation:** property protection checks the first segment of a path against the service's entity type. A
 > patch that reaches a related entity through a property that is not itself an entity, or a property declared only on a derived
 > entity type served through a base-type service, is not guarded yet. Such services can refuse those paths in their `EnsurePatchable`
-> override, or keep those entities off the generic PATCH routes. Full path checks are planned for 10.1.0. Also new in 10.0.1 /
+> override, or keep those entities off the generic PATCH routes. Full path checks are planned for 10.1.0 / 11.1.0. Also new in 10.0.1 /
 > 11.0.1: a document that names more than 100 extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is
 > applied.
 

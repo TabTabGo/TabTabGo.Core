@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace TabTabGo.Core.Api.Tests;
 
 /// <summary>
-/// Build-time rule (spec rev 9, T-13): no source file applies a patch with <c>ApplyTo(target, errorCallback)</c>. JsonPatch 10.0.16
-/// stops that overload at the first reported error; Core needs every operation to run, so it passes an adapter explicitly.
+/// Build-time rule (spec rev 9, T-13): no source file applies a patch with <c>ApplyTo(target, errorCallback)</c>. Newer JsonPatch versions
+/// (10.0.16, 11.0.1 and later) stop that overload at the first reported error; Core needs every operation to run, so it passes an adapter explicitly.
 /// </summary>
 public partial class JsonPatchSourceRuleTests
 {
