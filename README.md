@@ -8,6 +8,30 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 - **Abstract CRUD Services**: Business logic layer abstracting CRUD operations, enabling efficient data processing and transformations.
 - **Abstract CRUD API Controllers**: Standardized API controllers for handling CRUD operations, ensuring consistency across different .NET web applications.
 
+## What changed in 8.1.0
+
+> **TabTabGo.Core 8.1.0 (security).** The PATCH routes of `EntityControllerBase` and `MapEntityRoutes`, and
+> `BaseService.Update(id, JsonPatchDocument)`, now refuse a patch before anything is read or changed when it changes the key, the
+> audit fields, `IsEnabled`, related entities or properties hidden from serialization or the database mapping (400
+> `PROTECTED_PROPERTY`); replaces `ExtraProperties` as a whole or exceeds its limits (400 `EXTRA_PROPERTIES_LIMIT`); contains
+> `test`, `copy` or `move` (400 `PATCH_OPERATION_NOT_SUPPORTED`) or any operation other than exactly `add`, `replace` or `remove`
+> (400 `INVALID_PATCH_DOCUMENT`); or has more than 1,000 operations (400 `PATCH_TOO_MANY_OPERATIONS`). Values sent to paths that are
+> not properties are stored only on the entity the request addresses, and a repeated `add` replaces the value. Applications that
+> apply patches in their own code can use the same checks: call `EnsurePatchable(document)` on the service before loading the
+> entity and `EnsureExtraPropertiesWithinLimits(entity)` after applying, and accept only `add`, `replace` and `remove`. `IsEnabled`
+> can no longer be changed through PATCH. **Known limitation:** property protection checks the first segment of a path against the
+> service's entity type. A patch that reaches a related entity through a property that is not itself an entity, or a property
+> declared only on a derived entity type served through a base-type service, is not guarded yet. The JSON-object update path
+> (`PatchEntityByJson`, `Update(id, JsonObject)`) and the scoping of the PATCH lookup are unchanged in 8.1.0.
+
+- **Public API added (nothing removed or changed):** `TabTabGo.Core.Extensions.EntityPropertyGuard`; the default interface methods
+  `EnsurePatchable(JsonPatchDocument)`, `EnsurePatchable(JsonPatchDocument, scope)` and `EnsureExtraPropertiesWithinLimits(entity)` on
+  `IBaseService`; their overrides and the protected hooks `IsProtectedProperty` and `IsScopeDefiningProperty` on `BaseService`.
+  A class that implements `IBaseService` itself keeps compiling and gets no-op defaults, so it owns its patch checks.
+- **Errors keep the 8.x shape:** `{ Message, Code }`.
+- **Package validation** now compares every package with the published 8.0.2: an addition passes, a removal or break fails the pack.
+- A screen that patches `IsEnabled` now gets 400 and must stop sending it.
+
 ## What changed in 8.0.2
 
 Dependency refresh only, no code change.

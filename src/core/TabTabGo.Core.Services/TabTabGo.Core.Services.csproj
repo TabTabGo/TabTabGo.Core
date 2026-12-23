@@ -11,7 +11,10 @@
     <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
     <PackageTags>Services Core</PackageTags>
     <LangVersion>latest</LangVersion>
-    <Version>8.0.2</Version>
+    <Version>8.1.0</Version>
+    <!-- compared with the latest published release: an addition passes, a removal or a break fails the pack -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>8.0.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>
