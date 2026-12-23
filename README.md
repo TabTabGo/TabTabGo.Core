@@ -28,12 +28,13 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 > errorCallback)` and expects the callback to let the patch continue, call `ApplyTo(target, new ObjectAdapter(document.ContractResolver,
 > errorCallback), errorCallback)` instead. The JsonPatch change does not affect TabTabGo.Core 8.x.
 >
-> **Security changes in 10.0.1 / 11.0.1 (behaviour changes):** a `copy` operation is not supported and is refused with 400
-> `PATCH_OPERATION_NOT_SUPPORTED` (4007) before the entity is loaded. A failed `test` operation now fails the whole document with 409
-> `PATCH_TEST_FAILED` (4005); it used to be ignored. An unknown `op` now gets 400 `INVALID_PATCH_DOCUMENT` (4006); it used to stop the
-> document silently after applying the earlier operations. Nothing is saved in any of these cases. `test` is supported on entity
-> properties only (a `test` on a path that is not an entity property answers 409). Also new: a document that names more than 100
-> extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied.
+> **Security changes in 10.0.1 / 11.0.1 (behaviour changes):** the PATCH routes and `BaseService.Update` now accept the JSON Patch
+> operations `add`, `replace` and `remove` only. A document that contains `test`, `copy` or `move` is refused with 400
+> `PATCH_OPERATION_NOT_SUPPORTED` (4007), and one with an unknown operation with 400 `INVALID_PATCH_DOCUMENT` (4006), before
+> anything is read or changed. In earlier Core versions, 8.x included, these operations could be misused against the server or its
+> data. The TabTabGo frontend framework sends only `add`, `replace` and `remove`. After a refused update, do not save the same unit
+> of work in that request. Also new in 10.0.1 / 11.0.1: a document that names more than 100 extra-property keys is refused with
+> 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied.
 
 - **PATCH:** `EntityControllerBase`, `MapEntityRoutes` and `BaseService.Update(id, JsonPatchDocument)` apply every operation in
   document order; a JsonPatch error is handed to the extra-properties handler and the patch continues. The package floor is now
@@ -46,9 +47,9 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 - **Packages refreshed:** Microsoft.Extensions.Logging.Abstractions, Localization.Abstractions, EF Core and EF Core Relational 10.0.16;
   AspNetCore.OData 9.7.1 (new default query limits: function-call depth 15, `matchesPattern` timeout 250 ms, select/expand nodes 500,
   request body 100 MB); LinqKit.Core 1.3.2; LinqKit.Microsoft.EntityFrameworkCore 10.1.2.
-- **PATCH failures:** `copy` is refused (400, 4007); a failed `test` answers 409 (4005) and names the path only; an unknown `op`
-  answers 400 (4006). All three leave the database unchanged. `IBaseService` implementations that do not derive from `BaseService`
-  keep the default no-op `EnsurePatchable` and own their patch checks.
+- **PATCH operations:** only `add`, `replace` and `remove` are accepted; `test`, `copy` and `move` answer 400 (4007), an unknown
+  operation 400 (4006), and the database is unchanged. The rule is applied by the routes and by `BaseService.Update`, so it holds
+  for any `IBaseService` behind them; a service that does not derive from `BaseService` still owns its other patch checks.
 - **After a refused update, do not save that unit of work in the same request.** Core never saves after a refusal, but the tracked
   entity can hold the partial change in memory; a host that catches the error and then saves the same context would persist it.
 - **No public API change.** The build compares the packages with the published 10.0.0 in strict mode (a patch can neither remove nor
