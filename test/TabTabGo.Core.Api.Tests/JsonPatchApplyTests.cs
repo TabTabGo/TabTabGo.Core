@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -207,101 +208,138 @@ public class JsonPatchApplyTests
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
-    // T-8: a failed test fails the whole document
-    [Theory]
-    [InlineData("minimal")]
-    [InlineData("controller")]
-    public async Task Patch_FailedTestOperation_Is409_NothingPersisted(string mode)
+    private static Task<TestApp> StartSpy(string mode, LoadSpy spy) =>
+        Start(mode, services => services.AddScoped<IBaseService<Product, int>>(sp =>
+            new SpyProductService(spy, sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<ILogger<BaseService<Product, int>>>())));
+
+    private static async Task<(HttpStatusCode Status, string? Code, int Number, string? Message)> Refusal(HttpResponseMessage response)
     {
-        await using var app = await Start(mode);
-        var before = await Stored(app, 2);
-
-        var response = await Send(app, mode, 2, Doc(
-            "{\"op\":\"replace\",\"path\":\"/description\",\"value\":\"before\"}",
-            "{\"op\":\"test\",\"path\":\"/name\",\"value\":\"not the name\"}",
-            "{\"op\":\"replace\",\"path\":\"/price\",\"value\":12345}",
-            Add("/k0", 0)));
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = await Body(response);
-        Assert.Equal("PATCH_TEST_FAILED", body.GetProperty("code").GetString());
-        Assert.Equal(4005, body.GetProperty("number").GetInt32());
-        var message = body.GetProperty("message").GetString()!;
-        Assert.Contains("/name", message);
-        Assert.DoesNotContain(before.Name, message);
-        var stored = await Stored(app, 2);
-        Assert.Equal(before.Description, stored.Description);
-        Assert.Equal(before.Price, stored.Price);
-        Assert.Empty(stored.ExtraProperties);
+        return (response.StatusCode, body.GetProperty("code").GetString(), body.GetProperty("number").GetInt32(), body.GetProperty("message").GetString());
     }
 
-    // T-16
+    // T-8: a test is refused whatever it compares, with the same answer
     [Theory]
     [InlineData("minimal")]
     [InlineData("controller")]
-    public async Task Patch_PassingTest_AppliesTheRest(string mode)
+    public async Task Patch_TestOperation_IsRefusedBeforeLoad(string mode)
     {
-        await using var app = await Start(mode);
+        var spy = new LoadSpy();
+        await using var app = await StartSpy(mode, spy);
         var name = (await Stored(app, 2)).Name;
 
-        var response = await Send(app, mode, 2, Doc(
-            "{\"op\":\"test\",\"path\":\"/name\",\"value\":" + JsonSerializer.Serialize(name) + "}",
-            "{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"renamed\"}"));
+        foreach (var path in new[] { "/name", "/extraProperties/a", "/k0" })
+        {
+            var holds = await Send(app, mode, 2, Doc(Add("/k1", 1), "{\"op\":\"test\",\"path\":\"" + path + "\",\"value\":" + JsonSerializer.Serialize(name) + "}"));
+            var fails = await Send(app, mode, 2, Doc(Add("/k1", 1), "{\"op\":\"test\",\"path\":\"" + path + "\",\"value\":\"other\"}"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("renamed", (await Stored(app, 2)).Name);
-    }
+            var held = await Refusal(holds);
+            Assert.Equal((HttpStatusCode.BadRequest, "PATCH_OPERATION_NOT_SUPPORTED", 4007), (held.Status, held.Code, held.Number));
+            Assert.Equal(held, await Refusal(fails));
+            Assert.DoesNotContain(name, held.Message);
+        }
 
-    // T-17: a test on a path that is not an entity property cannot pass
-    [Fact]
-    public async Task Patch_TestOnTopLevelExtraPropertyPath_Is409()
-    {
-        await using var app = await Start("minimal");
-
-        var response = await Send(app, "minimal", 2, Doc(Add("/k0", 1), "{\"op\":\"test\",\"path\":\"/k0\",\"value\":1}"));
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("PATCH_TEST_FAILED", (await Body(response)).GetProperty("code").GetString());
+        Assert.Equal(0, spy.Loads);
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
-    // T-9 (characterisation, Q34): move to an unknown path writes nothing to the bag; the source is still cleared
-    [Fact]
-    public async Task Patch_MoveToUnknownPath_WritesNothingToTheBag()
-    {
-        await using var app = await Start("minimal");
-        await using (var context = app.Db.CreateContext())
-        {
-            (await context.Products.FindAsync(new object[] { 2 }, Ct))!.Description = "moved text";
-            await context.SaveChangesAsync(Ct);
-        }
-
-        var response = await Send(app, "minimal", 2, Doc("{\"op\":\"move\",\"from\":\"/description\",\"path\":\"/moved\"}"));
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var stored = await Stored(app, 2);
-        Assert.Empty(stored.ExtraProperties);
-        Assert.Null(stored.Description);
-    }
-
-    // T-10: an unknown operation name fails the whole document
+    // T-9
     [Theory]
     [InlineData("minimal")]
     [InlineData("controller")]
-    public async Task Patch_UnknownOperationName_Is400_NothingPersisted(string mode)
+    public async Task Patch_Move_IsRefusedBeforeLoad(string mode)
     {
-        await using var app = await Start(mode);
+        var spy = new LoadSpy();
+        await using var app = await StartSpy(mode, spy);
+        var before = await Stored(app, 2);
+
+        foreach (var move in new[]
+                 {
+                     "{\"op\":\"move\",\"from\":\"/name\",\"path\":\"/description\"}",
+                     "{\"op\":\"move\",\"from\":\"/description\",\"path\":\"/k0\"}",
+                     "{\"op\":\"move\",\"from\":\"/extraProperties/a\",\"path\":\"/description\"}",
+                 })
+        {
+            var refusal = await Refusal(await Send(app, mode, 2, Doc(Add("/k1", 1), move)));
+
+            Assert.Equal((HttpStatusCode.BadRequest, "PATCH_OPERATION_NOT_SUPPORTED", 4007), (refusal.Status, refusal.Code, refusal.Number));
+        }
+
+        Assert.Equal(0, spy.Loads);
+        var stored = await Stored(app, 2);
+        Assert.Equal(before.Description, stored.Description);
+        Assert.Empty(stored.ExtraProperties);
+    }
+
+    // T-10: an unknown operation name is refused before anything is applied
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_UnknownOperationName_IsRefusedBeforeLoad(string mode)
+    {
+        var spy = new LoadSpy();
+        await using var app = await StartSpy(mode, spy);
 
         var response = await Send(app, mode, 2, Doc(
             Add("/k0", 0),
             "{\"op\":\"bogus\",\"path\":\"/k1\",\"value\":1}",
             Add("/k2", 2)));
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = await Body(response);
-        Assert.Equal("INVALID_PATCH_DOCUMENT", body.GetProperty("code").GetString());
-        Assert.Equal(4006, body.GetProperty("number").GetInt32());
+        var refusal = await Refusal(response);
+        Assert.Equal((HttpStatusCode.BadRequest, "INVALID_PATCH_DOCUMENT", 4006), (refusal.Status, refusal.Code, refusal.Number));
+        Assert.Equal(0, spy.Loads);
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    // T-18: the rule is at the routes, so a service without BaseService's patch checks gets it too
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_OperationTypeRule_HoldsForAServiceNotDerivedFromBaseService(string mode)
+    {
+        await using var app = await Start(mode, services => services.AddScoped<IBaseService<Product, int>>(sp =>
+            NoPatchChecksService.Create(new TestProductService(sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<ILogger<BaseService<Product, int>>>()))));
+
+        foreach (var (operation, code, number) in new[]
+                 {
+                     ("{\"op\":\"test\",\"path\":\"/name\",\"value\":\"x\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
+                     ("{\"op\":\"copy\",\"from\":\"/name\",\"path\":\"/description\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
+                     ("{\"op\":\"move\",\"from\":\"/name\",\"path\":\"/description\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
+                     ("{\"op\":\"bogus\",\"path\":\"/name\",\"value\":\"x\"}", "INVALID_PATCH_DOCUMENT", 4006),
+                 })
+        {
+            var refusal = await Refusal(await Send(app, mode, 2, Doc(Add("/k0", 0), operation)));
+
+            Assert.Equal((HttpStatusCode.BadRequest, code, number), (refusal.Status, refusal.Code, refusal.Number));
+        }
+
+        Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    // T-19: what the TabTabGo frontend sends still applies
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_AddReplaceRemove_StillApply(string mode)
+    {
+        await using var app = await Start(mode);
+        await using (var context = app.Db.CreateContext())
+        {
+            (await context.Products.FindAsync(new object[] { 2 }, Ct))!.ExtraProperties["gone"] = 1;
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var response = await Send(app, mode, 2, Doc(
+            "{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"renamed\"}",
+            Add("/k0", 0),
+            "{\"op\":\"remove\",\"path\":\"/gone\"}",
+            "{\"op\":\"remove\",\"path\":\"/description\"}"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await Stored(app, 2);
+        Assert.Equal("renamed", stored.Name);
+        Assert.Null(stored.Description);
+        Assert.Equal(new[] { "k0" }, stored.ExtraProperties.Keys);
     }
 
     // T-15: copy is refused before the entity is loaded
@@ -395,6 +433,37 @@ public class JsonPatchApplyTests
         {
             Interlocked.Increment(ref spy.Loads);
             return base.GetByKey(id, lastUpdatedDate, includeProperties, fixCriteria, cancellationToken);
+        }
+    }
+
+    // an IBaseService that is not a BaseService: every call goes to the inner service except the patch checks, which do nothing
+    private class NoPatchChecksService : DispatchProxy
+    {
+        private IBaseService<Product, int> _inner = null!;
+
+        public static IBaseService<Product, int> Create(IBaseService<Product, int> inner)
+        {
+            var proxy = Create<IBaseService<Product, int>, NoPatchChecksService>();
+            ((NoPatchChecksService)(object)proxy)._inner = inner;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(IBaseService<Product, int>.EnsurePatchable))
+            {
+                return null;
+            }
+
+            try
+            {
+                return targetMethod.Invoke(_inner, args);
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
         }
     }
 }
