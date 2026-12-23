@@ -26,8 +26,14 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 > operation in order on every JsonPatch version (they require JsonPatch 10.0.16 / 11.0.1). Until you can, keep JsonPatch at 10.0.14 /
 > 11.0.0 (check with `dotnet list package --include-transitive`). If your own code calls `JsonPatchDocument.ApplyTo(target,
 > errorCallback)` and expects the callback to let the patch continue, call `ApplyTo(target, new ObjectAdapter(document.ContractResolver,
-> errorCallback), errorCallback)` instead. New in 10.0.1 / 11.0.1: a document that names more than 100 extra-property keys is refused
-> with 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied. TabTabGo.Core 8.x is not affected.
+> errorCallback), errorCallback)` instead. The JsonPatch change does not affect TabTabGo.Core 8.x.
+>
+> **Security changes in 10.0.1 / 11.0.1 (behaviour changes):** a `copy` operation is not supported and is refused with 400
+> `PATCH_OPERATION_NOT_SUPPORTED` (4007) before the entity is loaded. A failed `test` operation now fails the whole document with 409
+> `PATCH_TEST_FAILED` (4005); it used to be ignored. An unknown `op` now gets 400 `INVALID_PATCH_DOCUMENT` (4006); it used to stop the
+> document silently after applying the earlier operations. Nothing is saved in any of these cases. `test` is supported on entity
+> properties only (a `test` on a path that is not an entity property answers 409). Also new: a document that names more than 100
+> extra-property keys is refused with 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied.
 
 - **PATCH:** `EntityControllerBase`, `MapEntityRoutes` and `BaseService.Update(id, JsonPatchDocument)` apply every operation in
   document order; a JsonPatch error is handed to the extra-properties handler and the patch continues. The package floor is now
@@ -40,6 +46,11 @@ Everything below describes the 10.x line. The TFM is `net10.0` only; there is no
 - **Packages refreshed:** Microsoft.Extensions.Logging.Abstractions, Localization.Abstractions, EF Core and EF Core Relational 10.0.16;
   AspNetCore.OData 9.7.1 (new default query limits: function-call depth 15, `matchesPattern` timeout 250 ms, select/expand nodes 500,
   request body 100 MB); LinqKit.Core 1.3.2; LinqKit.Microsoft.EntityFrameworkCore 10.1.2.
+- **PATCH failures:** `copy` is refused (400, 4007); a failed `test` answers 409 (4005) and names the path only; an unknown `op`
+  answers 400 (4006). All three leave the database unchanged. `IBaseService` implementations that do not derive from `BaseService`
+  keep the default no-op `EnsurePatchable` and own their patch checks.
+- **After a refused update, do not save that unit of work in the same request.** Core never saves after a refusal, but the tracked
+  entity can hold the partial change in memory; a host that catches the error and then saves the same context would persist it.
 - **No public API change.** The build compares the packages with the published 10.0.0 in strict mode (a patch can neither remove nor
   add public API).
 

@@ -335,7 +335,7 @@ public class JsonPatchApplyTests
     }
 
     [Fact]
-    public async Task Patch_ManyCopies_AreRefusedWithBoundedAllocation()
+    public async Task Patch_ManyCopies_AreRefused()
     {
         await using var app = await Start("minimal");
         var operations = new List<string> { "{\"op\":\"add\",\"path\":\"/extraProperties/a\",\"value\":{\"x\":1}}" };
