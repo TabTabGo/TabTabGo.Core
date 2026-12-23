@@ -358,65 +358,47 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
     #endregion
 
     /// <summary>
-    /// Handle Json Patch Operation
+    /// Handle Json Patch Operation for a path that is not a property of the entity: the value goes to
+    /// <see cref="IEntity.ExtraProperties"/> of the entity the operation was applied to (add and replace assign the value,
+    /// remove deletes it). A related entity is never written.
     /// </summary>
     /// <param name="op"></param>
     /// <param name="targetObj"></param>
     public virtual void HandleJsonOperator(Operation op, object? targetObj)
     {
-        object? currentObj = targetObj;
-
-        string propPath = string.Empty;
-        var propPaths = op.path.Split('/');
-        var addToExtraProperties = false;
-        for (int i = 1; i < propPaths.Length; i++)
+        if (targetObj is not IEntity entityObj)
         {
-            //TODO can be enhanced
-            propPath = propPaths[i];
-            // TODO Check if the path is number then get index
-            IEnumerable<PropertyInfo?> props = currentObj?.GetType()?.GetProperties()?.Where(p => p.PropertyType.IsPublic)!;
-            var propInfo = props?.FirstOrDefault(p => p.Name.Equals(propPath, StringComparison.CurrentCultureIgnoreCase));
-            // check if propPath not available in object and children
-            if (propInfo != null)
-            {
-                currentObj = propInfo.GetValue(currentObj);
-            }
-            else
-            {
-                addToExtraProperties = true;
-                break;
-            }
+            return;
         }
 
-        // if not available then check if object have attribute Json.. and IDictionary or just inherited from  IEntity
-        if (addToExtraProperties && currentObj is IEntity)
+        var propPaths = op.path.Split('/');
+        if (propPaths.Length < 2)
         {
-            var entityObj = (IEntity)currentObj;
-            // then process operation based on type
-            switch (op.OperationType)
-            {
-                case OperationType.Add:
-                    entityObj.ExtraProperties.Add(propPath, op.value);
-                    break;
-                case OperationType.Remove:
-                    if (entityObj.ExtraProperties.ContainsKey(propPath))
-                    {
-                        entityObj.ExtraProperties.Remove(propPath);
-                    }
+            return;
+        }
 
-                    break;
-                case OperationType.Replace:
-                    if (entityObj.ExtraProperties.ContainsKey(propPath))
-                    {
-                        entityObj.ExtraProperties[propPath] = op.value;
-                    }
-                    else
-                    {
-                        entityObj.ExtraProperties.Add(propPath, op.value);
-                    }
+        var propPath = propPaths[1];
+        if (targetObj.GetType().GetProperties().Any(p => p.PropertyType.IsPublic && p.Name.Equals(propPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            // JsonPatch reported an error on a real property (a type mismatch, say): nothing is stored
+            return;
+        }
 
-                    break;
-            }
+        if (op.OperationType is OperationType.Add or OperationType.Replace)
+        {
+            EntityPropertyGuard.EnsureExtraPropertyAllowed(entityObj.ExtraProperties, propPath, op.value);
+        }
+
+        switch (op.OperationType)
+        {
+            case OperationType.Add:
+            case OperationType.Replace:
+                // RFC 6902: add replaces an existing member
+                entityObj.ExtraProperties[propPath] = op.value;
+                break;
+            case OperationType.Remove:
+                entityObj.ExtraProperties.Remove(propPath);
+                break;
         }
     }
 
@@ -518,7 +500,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             jPropName = jObjProp.Key.First().ToString().ToUpper() + jObjProp.Key.Substring(1);
             path = string.IsNullOrEmpty(parentPath) ? jPropName : $"{parentPath}.{jPropName}";
             objPropInfo =
-                entityProps.FirstOrDefault(p => p.Name.Equals(jPropName, StringComparison.CurrentCultureIgnoreCase));
+                entityProps.FirstOrDefault(p => p.Name.Equals(jPropName, StringComparison.OrdinalIgnoreCase));
             if (
                 (jObjProp.Value is JsonObject || jObjProp.Value is JsonArray)
                 && objPropInfo != null
