@@ -672,7 +672,7 @@ public class MapEntityRoutesTests
     }
 
     [Fact]
-    public async Task Patch_MoveFromProtectedProperty_Is400()
+    public async Task Patch_MoveFromId_IsRefusedAsUnsupported()
     {
         await using var app = await TestApp.StartAsync();
 
@@ -680,6 +680,7 @@ public class MapEntityRoutesTests
             Patch("[{\"op\":\"move\",\"from\":\"/id\",\"path\":\"/name\"}]")), Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("PATCH_OPERATION_NOT_SUPPORTED", (await Body(response)).GetProperty("code").GetString());
     }
 
     [Fact]

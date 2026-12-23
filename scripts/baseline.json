@@ -1,11 +1,11 @@
 {
-  "version": "10.0.0",
+  "version": "11.0.0",
   "sha256": {
-    "TabTabGo.Core": "b72a6c260916baf7b6bb82253e436c7a009568962426fb1bcc23690dafe344b8",
-    "TabTabGo.Core.Services": "511081c2bb87331c903d9b87bf0fbb66670b00ed7310453ad4d42fb6a43020d1",
-    "TabTabGo.Core.Api": "770362a5547c236b4e45086968de3e6d700adaec3b13234558772d09dbe53f69",
-    "TabTabGo.Data.EF": "2cb6190bc96d7c71702a852398db1f5b39db069b4fbbf062fe7b60f5ea6f43d4",
-    "TabTabGo.Core.Country": "6d53ea796194b57e91a9a22a2842ed002fcb3f2a61eff6dc229b2fa452bd41d5",
-    "TabTabGo.IO.Utilities": "410c2d1a4b10039d8a380a562ae2473cbb70dab208e49a52cfb6885be7cce26b"
+    "TabTabGo.Core": "4cbc520954931a3e644c0b0550f62a8af4dae475e2941bb41fd2c87c254f09ab",
+    "TabTabGo.Core.Services": "93e138c90449bb63b583345ef31664a291c8b7885e592489d2163c039e8061c1",
+    "TabTabGo.Core.Api": "9be691715673aeba38ec5451981d3d46ed32ff48d6466c1e00557642b279d9d6",
+    "TabTabGo.Data.EF": "cd1a52c64d8c37bbc67b8033072f99832371a717987adac711adc5f917194d53",
+    "TabTabGo.Core.Country": "d2d7922ceb9ba544e5f8adda9bac5d659607d121e702c5a24e16891dd694da2c",
+    "TabTabGo.IO.Utilities": "6df54a44261ea7eb2ff01ca665910cbf3789ce0075fc568dbd9da2717d39cb15"
   }
 }
