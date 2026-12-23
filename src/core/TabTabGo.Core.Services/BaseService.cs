@@ -3,11 +3,13 @@ using Microsoft.Extensions.Logging;
 using TabTabGo.Core.Entities;
 using TabTabGo.Core.Extensions;
 using Microsoft.AspNetCore.JsonPatch;
+using Microsoft.AspNetCore.JsonPatch.Adapters;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using LinqKit;
 using Newtonsoft.Json.Serialization;
 using Microsoft.AspNetCore.JsonPatch.Operations;
+using System.Net;
 
 using TabTabGo.Core.Data;
 using TabTabGo.Core.Exceptions;
@@ -18,6 +20,8 @@ namespace TabTabGo.Core.Services;
 public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey>, IBaseService<TEntity, TKey>
     where TEntity : class, IEntity
 {
+    private const int MaxPatchOperations = 1000;
+
     protected readonly IUnitOfWork _unitOfWork;
 
     public new IGenericRepository<TEntity?, TKey> CurrentRepository =>
@@ -263,20 +267,52 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
     public virtual async Task<TEntity> Update(TKey id, JsonPatchDocument<TEntity> entity,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.Operations.Count > MaxPatchOperations)
+        {
+            throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
+                code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
+        }
+
+        // only the exact operation names run: add, replace and remove
+        foreach (var operation in entity.Operations)
+        {
+            var name = operation.op;
+            if (string.Equals(name, "add", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "replace", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "remove", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(name, "test", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "copy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "move", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApiException($"The JSON Patch operation '{name.ToLowerInvariant()}' is not supported.", statusCode: HttpStatusCode.BadRequest,
+                    code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+            }
+
+            throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+        }
+
+        EnsurePatchable(entity);
         var includeProperties = GetIncludedProperties(entity, IgnoredProperties);
         await LoadEntityAsync(id, cancellationToken, includeProperties);
 
         if (!IsValidToUpdate(CurrentEntity, out string errorMessage))
             throw new ApiException($"Failed to Update {CurrentEntity.ToString()}. {errorMessage}.", errorNumber: 4002);
         await PreUpdate(CurrentEntity, entity, cancellationToken);
-        entity.ApplyTo(CurrentEntity, error =>
+        // a failed test or an unknown operation is reported and skipped: Core refuses both before the apply
+        Action<JsonPatchError> onError = error =>
         {
             if (error.Operation.OperationType != OperationType.Test &&
                 error.Operation.OperationType != OperationType.Invalid)
             {
-                this.HandleJsonOperator(error.Operation, error.AffectedObject);
+                HandleJsonOperator(error.Operation, error.AffectedObject);
             }
-        });
+        };
+        entity.ApplyTo(CurrentEntity, new ObjectAdapter(entity.ContractResolver, onError), onError);
+        EnsureExtraPropertiesWithinLimits(CurrentEntity);
         var updatedEntity = await CurrentRepository.UpdateAsync(CurrentEntity, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken: cancellationToken);
         await PostUpdate(updatedEntity, cancellationToken);

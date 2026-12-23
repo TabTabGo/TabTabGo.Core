@@ -382,6 +382,11 @@ public class ErrorLeakTests
                 return Task.FromResult(true);
             }
 
+            if (name is "EnsurePatchable" or "EnsureExtraPropertiesWithinLimits" or "HandleJsonOperator")
+            {
+                return null;
+            }
+
             if (name == "GetByKey")
             {
                 return Task.FromResult<TestEntity?>(new TestEntity());

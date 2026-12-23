@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 using Microsoft.AspNetCore.JsonPatch;
+using Microsoft.AspNetCore.JsonPatch.Adapters;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OData.Query;
@@ -52,6 +53,8 @@ public class EntityRouterOptions<TEntity, TKey, TViewModel, TCreateRequest, TUpd
 
 public static class SetupEntityRouters
 {
+    private const int MaxPatchOperations = 1000;
+
     public static WebApplication MapEntityRoutes<TEntity, TKey, TViewModel, TCreateRequest, TUpdateRequest>(
         this WebApplication app,
         string controllerName,
@@ -241,6 +244,43 @@ public static class SetupEntityRouters
                     }
                 });
 
+            try
+            {
+                if (changes.Operations.Count > MaxPatchOperations)
+                {
+                    throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
+                        code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
+                }
+
+                // only the exact operation names run: add, replace and remove
+                foreach (var operation in changes.Operations)
+                {
+                    var name = operation.op;
+                    if (string.Equals(name, "add", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "replace", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "remove", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(name, "test", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "copy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "move", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ApiException($"The JSON Patch operation '{name.ToLowerInvariant()}' is not supported.", statusCode: HttpStatusCode.BadRequest,
+                            code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+                    }
+
+                    throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                        code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+                }
+
+                currentService.EnsurePatchable(changes, options.GetFixCriteria);
+            }
+            catch (ApiException ex)
+            {
+                return Results.Json(new { Message = ClientError.MessageOf(ex), Code = ex.ErrorCode, },
+                    statusCode: (int)ex.HttpStatusCode);
+            }
+
             var entity = await currentService.GetByKey(id, cancellationToken: cancellationToken);
             if (entity == null)
             {
@@ -250,14 +290,27 @@ public static class SetupEntityRouters
                 });
             }
 
-            changes.ApplyTo(entity, error =>
+            try
             {
-                if (error.Operation.OperationType != OperationType.Test &&
-                    error.Operation.OperationType != OperationType.Invalid)
+                // a failed test or an unknown operation is reported and skipped: Core refuses both before the apply
+                Action<JsonPatchError> onError = error =>
                 {
-                    currentService.HandleJsonOperator(error.Operation, error.AffectedObject);
-                }
-            });
+                    if (error.Operation.OperationType != OperationType.Test &&
+                        error.Operation.OperationType != OperationType.Invalid)
+                    {
+                        currentService.HandleJsonOperator(error.Operation, error.AffectedObject);
+                    }
+                };
+                changes.ApplyTo(entity, new ObjectAdapter(changes.ContractResolver, onError), onError);
+
+                // the operations add up in the entity's own bag: check the result, not each operation
+                currentService.EnsureExtraPropertiesWithinLimits(entity);
+            }
+            catch (ApiException ex)
+            {
+                return Results.Json(new { Message = ClientError.MessageOf(ex), Code = ex.ErrorCode, },
+                    statusCode: (int)ex.HttpStatusCode);
+            }
 
             var validationResult = validateService != null
                 ? await validateService.Validate(entity, cancellationToken)
