@@ -8,6 +8,16 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 - **Abstract CRUD Services**: Business logic layer abstracting CRUD operations, enabling efficient data processing and transformations.
 - **Abstract CRUD API Controllers**: Standardized API controllers for handling CRUD operations, ensuring consistency across different .NET web applications.
 
+## What changed in 8.0.2
+
+Dependency refresh only, no code change.
+
+- EF Core / EF Core Relational, JsonPatch, Localization and Localization.Abstractions 8.0.34.
+- AspNetCore.OData 8.4.1. New default query limits: function-call depth 15, `matchesPattern` timeout 250 ms,
+  select/expand nodes 500, request body 100 MB. Consumers pinned to OData 8.3.x must move to 8.4.1.
+- LinqKit.Core 1.3.2; LinqKit.Microsoft.EntityFrameworkCore 8.2.2; Newtonsoft.Json 13.0.4 (Infrastructure).
+- Consumers that pin EF Core or Localization at 8.0.33 get NU1605 and must align to 8.0.34. Align Microsoft.EntityFrameworkCore.Design / Tools to 8.0.34 as well (recommended, not enforced).
+
 ## What changed in 8.0.1
 
 - **Security: exceptions never reach API clients.** `ErrorResponse.Exception`, `ErrorResponseViewModel.Exception` and
@@ -22,7 +32,7 @@ This .NET 8 Core Library is designed as a foundational framework that provides e
 - `TabTabGo.Core.Infrastructure` is back (the three `TabTabGo.Core.Infrastructure.Data` interfaces of 8.0.0-alpha-2), as a
   compatibility-only package.
 
-## Known issues in 8.0.1
+## Known issues in 8.0.x
 
 **Known issue (D-12): `MapEntityRoutes` does not start on 8.x.** Building the endpoints throws `InvalidOperationException: Body was
 inferred but the method does not allow inferred body parameters`, because AspNetCore.OData 8.x has no minimal-API binding for
