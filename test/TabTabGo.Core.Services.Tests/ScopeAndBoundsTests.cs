@@ -272,10 +272,10 @@ public class ScopeAndBoundsTests : ServiceTestBase
     }
 
     [Fact]
-    public void EnsurePatchable_MoveAndCopyFromProtectedProperty_IsRejected()
+    public void EnsurePatchable_MoveFromProtectedProperty_IsRejected()
     {
         var patch = new JsonPatchDocument<Product>();
-        patch.Operations.Add(new Operation<Product>("copy", "/name", "/tenant_id"));
+        patch.Operations.Add(new Operation<Product>("move", "/name", "/tenant_id"));
 
         Assert.Throws<ApiException>(() => new StrictService(UnitOfWork).EnsurePatchable(patch));
     }
@@ -349,12 +349,10 @@ public class ScopeAndBoundsTests : ServiceTestBase
         Assert.Equal("EXTRA_PROPERTIES_LIMIT", Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(101, "add", "/extraProperties/k")))).ErrorCode);
         service.EnsurePatchable(Doc(Keys(100, "add", "/extraProperties/k")));
 
-        // remove, test and move are not counted; a copy never reaches the count (it is refused first)
+        // remove, test, copy and move are not counted (the operation rule itself is at the routes and in Update)
         service.EnsurePatchable(Doc(Keys(150, "remove")));
         service.EnsurePatchable(Doc(Keys(150, "test")));
-        var copy = Assert.Throws<ApiException>(() => service.EnsurePatchable(Doc(Keys(1, "copy"))));
-        Assert.Equal("PATCH_OPERATION_NOT_SUPPORTED", copy.ErrorCode);
-        Assert.Equal(4007, copy.ErrorNumber);
+        service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("copy", "/k" + i, (string?)"/name"))));
         service.EnsurePatchable(Doc(Enumerable.Range(0, 150).Select(i => ("move", "/k" + i, (string?)"/description"))));
 
         // a path that resolves to a property of the entity is not counted: exact, case-insensitive, [JsonPropertyName], [JsonProperty]
