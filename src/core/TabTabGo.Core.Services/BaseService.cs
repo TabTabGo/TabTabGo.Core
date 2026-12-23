@@ -27,6 +27,8 @@ namespace TabTabGo.Core.Services;
 public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey>, IBaseService<TEntity, TKey>
     where TEntity : class, IEntity
 {
+    private const int MaxPatchOperations = 1000;
+
     /// <summary>The unit of work that saves the changes.</summary>
     protected readonly IUnitOfWork _unitOfWork;
 
@@ -571,9 +573,9 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (entity.Operations.Count > 1000)
+        if (entity.Operations.Count > MaxPatchOperations)
         {
-            throw new ApiException("The JSON Patch document has more than 1000 operations.", statusCode: HttpStatusCode.BadRequest,
+            throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
                 code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
         }
 
