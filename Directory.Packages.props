@@ -3,12 +3,15 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <!-- JsonPatch 10.0.16 stops ApplyTo(target, errorCallback) after the first error; Core applies every operation on both versions.
+         The floor is the default (it is what a pack carries); CI passes -p:TtgJsonPatchVersion=10.0.14 on the command line to prove the previous one. -->
+    <TtgJsonPatchVersion Condition="'$(TtgJsonPatchVersion)' == ''">10.0.16</TtgJsonPatchVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Libraries -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="Microsoft.AspNetCore.JsonPatch" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.JsonPatch" Version="$(TtgJsonPatchVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.OData" Version="9.7.1" />
