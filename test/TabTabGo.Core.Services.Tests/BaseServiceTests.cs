@@ -590,4 +590,22 @@ public class BaseServiceTests : ServiceTestBase
 
         Assert.Throws<TabTabGo.Core.Exceptions.ApiException>(() => Service.EnsurePatchable(changes));
     }
+
+    // T-21: a patch never writes to an entity other than the one addressed
+    [Fact]
+    public async Task HandleJsonOperator_NeverWritesOutsideTheTarget()
+    {
+        var product = (await Service.GetByKey(2, cancellationToken: Ct))!;
+        Assert.NotNull(product.Category);
+
+        foreach (var path in new[] { "/category", "/category/zz", "/category/name/x", "/lines/0/zz" })
+        {
+            Service.HandleJsonOperator(new Operation<Product>("add", path, null, 1), product);
+        }
+
+        Assert.Empty(product.Category!.ExtraProperties);
+        Assert.Empty(product.ExtraProperties);
+        Service.HandleJsonOperator(new Operation<Product>("add", "/color", null, "red"), product);
+        Assert.Equal("red", product.ExtraProperties["color"]);
+    }
 }
