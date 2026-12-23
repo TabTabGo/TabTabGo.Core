@@ -15,7 +15,7 @@
 
   <!-- Version of every packable project; CI overrides it with -p:Version=<tag without v>. -->
   <PropertyGroup>
-    <Version>11.0.0</Version>
+    <Version>11.0.1</Version>
   </PropertyGroup>
 
   <!-- Package metadata shared by every packable project -->
@@ -33,7 +33,7 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>10.0.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>11.0.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(IsPackable)' != 'false'">

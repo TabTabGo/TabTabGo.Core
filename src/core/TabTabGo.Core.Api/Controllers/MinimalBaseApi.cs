@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.JsonPatch;
+using Microsoft.AspNetCore.JsonPatch.Adapters;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OData.Query;
@@ -70,6 +71,8 @@ public class EntityRouterOptions<TEntity, TKey, TViewModel, TCreateRequest, TUpd
 /// </summary>
 public static class SetupEntityRouters
 {
+    private const int MaxPatchOperations = 1000;
+
     /// <summary>
     /// Maps the entity routes: search (GET), get (GET id), export (POST export/format), create (POST), patch (PATCH id) and delete (DELETE id).
     /// Services are resolved per request, so scoped services (and their DbContext) are never shared between requests.
@@ -299,6 +302,33 @@ public static class SetupEntityRouters
 
             try
             {
+                if (changes.Operations.Count > MaxPatchOperations)
+                {
+                    throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
+                        code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
+                }
+
+                // only the exact operation names run: add, replace and remove
+                foreach (var operation in changes.Operations)
+                {
+                    var name = operation.op;
+                    if (string.Equals(name, "add", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "replace", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "remove", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(name, "test", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "copy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "move", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ApiException($"The JSON Patch operation '{name.ToLowerInvariant()}' is not supported.", statusCode: HttpStatusCode.BadRequest,
+                            code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+                    }
+
+                    throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                        code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+                }
+
                 service.EnsurePatchable(changes, options.GetFixCriteria);
 
                 // looked up inside the scope: an entity outside the scope is a 404, as on GET
@@ -308,14 +338,16 @@ public static class SetupEntityRouters
                     return TypedResults.NotFound(ApiErrorResponses.NotFound(entityName, id, http));
                 }
 
-                changes.ApplyTo(entity, error =>
+                Action<JsonPatchError> onError = error =>
                 {
                     if (error.Operation.OperationType != OperationType.Test &&
                         error.Operation.OperationType != OperationType.Invalid)
                     {
                         service.HandleJsonOperator(error.Operation, error.AffectedObject);
                     }
-                });
+                };
+                // the adapter overload runs every operation: newer JsonPatch versions (10.0.16, 11.0.1 and later) stop ApplyTo(target, callback) at the first reported error
+                changes.ApplyTo(entity, new ObjectAdapter(changes.ContractResolver, onError), onError);
 
                 // the operations add up in the entity's own bag: check the result, not each operation
                 service.EnsureExtraPropertiesWithinLimits(entity);
