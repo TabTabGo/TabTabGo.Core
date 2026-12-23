@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.JsonPatch;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using LinqKit;
+using Newtonsoft.Json.Serialization;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 
 using TabTabGo.Core.Data;
@@ -401,6 +402,191 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
                 break;
         }
     }
+
+    #region Patch protection
+
+    /// <summary>Whether a client may not change the property; override to protect more (a tenant column, for example).</summary>
+    /// <param name="propertyName">Property name as sent by the client</param>
+    protected virtual bool IsProtectedProperty(string propertyName) => EntityPropertyGuard.IsProtected(typeof(TEntity), propertyName);
+
+    /// <summary>Rejects a JSON Patch document that touches a protected property or names too many extra-property keys.</summary>
+    /// <param name="changes">The patch document</param>
+    public virtual void EnsurePatchable(JsonPatchDocument<TEntity> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        foreach (var operation in changes.Operations)
+        {
+            var value = operation.value;
+            EnsurePathPatchable(operation.path, value, changes.ContractResolver);
+            EnsurePathPatchable(operation.from, null, changes.ContractResolver);
+        }
+
+        EnsureExtraPropertyKeysWithinLimits(changes);
+    }
+
+    // A document may name at most MaxExtraProperties distinct extra-property keys: refused before the entity is loaded, so a
+    // client cannot make the server apply hundreds of operations first. The bag the document produces is still checked after
+    // the apply (EnsureExtraPropertiesWithinLimits), which also sees the keys the entity already holds.
+    private static void EnsureExtraPropertyKeysWithinLimits(JsonPatchDocument<TEntity> changes)
+    {
+        var keys = new Dictionary<string, object>();
+        foreach (var operation in changes.Operations)
+        {
+            if (operation.OperationType is OperationType.Add or OperationType.Replace
+                && ExtraPropertyKey(operation.path, changes.ContractResolver) is { } key)
+            {
+                keys[key] = string.Empty;
+            }
+        }
+
+        EntityPropertyGuard.EnsureWithinLimits(keys);
+    }
+
+    // The bag key an add / replace writes: the first segment of a path that is not a property of the entity (as
+    // HandleJsonOperator takes it), or the second segment of /extraProperties/{key}. Null when it writes a real property.
+    private static string? ExtraPropertyKey(string? path, IContractResolver? resolver)
+    {
+        var segments = path?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var names = ResolvedNames(segments[0], resolver);
+        if (names.Count == 0)
+        {
+            return segments[0];
+        }
+
+        return names.Contains(nameof(IEntity.ExtraProperties)) && segments.Length > 1 ? segments[1] : null;
+    }
+
+    // The CLR property names a client name binds to: by the guard's own rule and by the document's contract resolver, the way
+    // JsonPatch binds it. A name is treated as protected when either one is.
+    private static HashSet<string> ResolvedNames(string clientName, IContractResolver? resolver)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (EntityPropertyGuard.ResolveProperty(typeof(TEntity), clientName)?.Name is { } own)
+        {
+            names.Add(own);
+        }
+
+        if ((resolver?.ResolveContract(typeof(TEntity)) as JsonObjectContract)?.Properties.GetClosestMatchProperty(clientName)?.UnderlyingName is { } bound)
+        {
+            names.Add(bound);
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// Whether a client may not change a property the scope is defined on. Override to return false to allow it (the
+    /// caller then owns the risk of moving an entity between scopes).
+    /// </summary>
+    /// <param name="propertyName">CLR property name</param>
+    /// <param name="scopeMembers">Members of the entity the scope refers to, with the foreign keys of the navigations among them</param>
+    protected virtual bool IsScopeDefiningProperty(string propertyName, IReadOnlySet<string> scopeMembers) =>
+        scopeMembers.Contains(propertyName);
+
+    /// <summary>Like <see cref="EnsurePatchable(JsonPatchDocument{TEntity})"/>, and also rejects a property the scope is defined on.</summary>
+    /// <param name="changes">The patch document</param>
+    /// <param name="scope">The scope the caller reads and writes within; null means none</param>
+    public virtual void EnsurePatchable(JsonPatchDocument<TEntity> changes, Expression<Func<TEntity, bool>>? scope)
+    {
+        EnsurePatchable(changes);
+        var members = ScopeMemberFinder.Find(scope, typeof(TEntity));
+        if (members.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var operation in changes.Operations)
+        {
+            EnsureNotScopeDefining(operation.path, members, changes.ContractResolver);
+            EnsureNotScopeDefining(operation.from, members, changes.ContractResolver);
+        }
+    }
+
+    private void EnsureNotScopeDefining(string? pathOrName, IReadOnlySet<string> members, IContractResolver? resolver = null)
+    {
+        var first = pathOrName?.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Replace("~1", "/").Replace("~0", "~");
+        if (first == null)
+        {
+            return;
+        }
+
+        var names = ResolvedNames(first, resolver);
+        if (names.Count == 0)
+        {
+            names.Add(first);
+        }
+
+        foreach (var name in names)
+        {
+            if (IsScopeDefiningProperty(name, members))
+            {
+                throw Protected(name);
+            }
+        }
+    }
+
+    /// <summary>Checks the extra properties of an entity after a patch was applied: key count, key length and value size.</summary>
+    /// <param name="entity">The patched entity</param>
+    public virtual void EnsureExtraPropertiesWithinLimits(TEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        EntityPropertyGuard.EnsureWithinLimits(entity.ExtraProperties);
+    }
+
+    // JSON pointer: segments are separated by '/', "~1" is a '/' and "~0" a '~' inside a segment
+    private void EnsurePathPatchable(string? path, object? value, IContractResolver? resolver = null)
+    {
+        var segments = path?.Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Replace("~1", "/").Replace("~0", "~")).ToArray();
+        if (segments is not { Length: > 0 })
+        {
+            return;
+        }
+
+        EnsureNamePatchable(segments[0], resolver);
+        if (segments[0].Equals(nameof(IEntity.ExtraProperties), StringComparison.OrdinalIgnoreCase)
+            || ResolvedNames(segments[0], resolver).Contains(nameof(IEntity.ExtraProperties)))
+        {
+            // the bag is changed key by key, with the limits; replacing it as a whole would bypass them
+            if (segments.Length == 1)
+            {
+                throw Protected(segments[0]);
+            }
+
+            if (value != null)
+            {
+                EntityPropertyGuard.EnsureExtraPropertyAllowed(new Dictionary<string, object>(), segments[1], value);
+            }
+        }
+    }
+
+    // the protection rule runs on the CLR property the client name binds to, never on the client's spelling
+    private void EnsureNamePatchable(string clientName, IContractResolver? resolver = null)
+    {
+        var names = ResolvedNames(clientName, resolver);
+        if (names.Count == 0)
+        {
+            names.Add(clientName);
+        }
+
+        foreach (var name in names)
+        {
+            if (IsProtectedProperty(name))
+            {
+                throw Protected(name);
+            }
+        }
+    }
+
+    private static ApiException Protected(string name) =>
+        new($"The property '{name}' cannot be changed this way.", errorNumber: 4004, statusCode: System.Net.HttpStatusCode.BadRequest, code: "PROTECTED_PROPERTY");
+
+    #endregion
 
     protected virtual string[] GetIncludedProperties(TEntity fromClient, params string[]? ignoredProperties)
     {
