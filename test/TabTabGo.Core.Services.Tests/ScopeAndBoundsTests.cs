@@ -818,6 +818,31 @@ public class ScopeAndBoundsTests : ServiceTestBase
     private static JsonPatchDocument<Product> PatchOf(string path) =>
         new(new List<Operation<Product>> { new("replace", path, null, "x") }, new Newtonsoft.Json.Serialization.DefaultContractResolver());
 
+    // T-22: protection follows the names the document's naming strategy binds
+    private static JsonPatchDocument<Product> SnakeCase(params (string Op, string Path)[] operations) =>
+        new(operations.Select(o => new Operation<Product>(o.Op, o.Path, null, "x")).ToList(),
+            new Newtonsoft.Json.Serialization.DefaultContractResolver { NamingStrategy = new Newtonsoft.Json.Serialization.SnakeCaseNamingStrategy() });
+
+    [Fact]
+    public void EnsurePatchable_RespectsTheDocumentsNamingStrategy()
+    {
+        foreach (var path in new[] { "/created_by", "/is_enabled", "/hidden_not_mapped", "/extra_properties" })
+        {
+            var ex = Assert.Throws<ApiException>(() => Service.EnsurePatchable(SnakeCase(("replace", path))));
+            Assert.Equal("PROTECTED_PROPERTY", ex.ErrorCode);
+        }
+
+        var scoped = Assert.Throws<ApiException>(() => Service.EnsurePatchable(SnakeCase(("replace", "/category_id")), p => p.Category!.Name == "Hardware"));
+        Assert.Equal("PROTECTED_PROPERTY", scoped.ErrorCode);
+
+        Service.EnsurePatchable(SnakeCase(("replace", "/name"), ("add", "/unknown_key")));
+        Service.EnsurePatchable(SnakeCase(("replace", "/category_id")));
+
+        // a name the resolver binds to a property is not an extra-property key
+        var operations = Enumerable.Range(0, 100).Select(i => ("add", "/k" + i)).Append(("replace", "/category_id")).ToArray();
+        Service.EnsurePatchable(SnakeCase(operations));
+    }
+
     [Fact]
     public void EnsurePatchable_ScopedPatchOfAScopeMember_IsRejected()
     {

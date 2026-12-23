@@ -180,6 +180,57 @@ public class JsonPatchServiceTests : ServiceTestBase
         Assert.Equal(4007, ex.ErrorNumber);
     }
 
+    // T-10 (extended): only the exact operation names run
+    [Fact]
+    public async Task Update_JsonPatch_NonExactOperationNames_AreRefusedBeforeLoad()
+    {
+        var operations = new[] { "7", "-1", "0", "test, replace", " add", "", null, "bogus" }
+            .Select(op => new Operation<Product> { op = op!, path = "/k1", value = 1 })
+            .Append(new Operation<Product> { path = "/k1", value = 1 });
+
+        foreach (var operation in operations)
+        {
+            var patch = Document(("add", "/k0", 0));
+            patch.Operations.Add(operation);
+
+            var ex = await Refused(patch);
+
+            Assert.Equal("INVALID_PATCH_DOCUMENT", ex.ErrorCode);
+            Assert.Equal(4006, ex.ErrorNumber);
+        }
+
+        Assert.Empty(await Bag(6));
+    }
+
+    [Fact]
+    public async Task Update_JsonPatch_OperationNamesAreMatchedIgnoringCase()
+    {
+        var patch = new JsonPatchDocument<Product>();
+        patch.Operations.Add(new Operation<Product> { op = "ADD", path = "/k0", value = 1 });
+        patch.Operations.Add(new Operation<Product> { op = "Replace", path = "/name", value = "cased" });
+
+        await Service.Update(6, patch, Ct);
+
+        await using var fresh = Db.CreateContext();
+        var stored = (await fresh.Products.FindAsync(new object[] { 6 }, Ct))!;
+        Assert.Equal("cased", stored.Name);
+        Assert.True(stored.ExtraProperties.ContainsKey("k0"));
+    }
+
+    // T-20: at most 1,000 operations; an id that does not exist would be a 404 if the entity were loaded first
+    [Fact]
+    public async Task Update_JsonPatch_MoreThanAThousandOperations_IsRefusedBeforeLoad()
+    {
+        var ex = await Refused(Document(Enumerable.Range(0, 1001).Select(i => ("replace", "/name", (object?)("n" + i))).ToArray()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, ex.HttpStatusCode);
+        Assert.Equal("PATCH_TOO_MANY_OPERATIONS", ex.ErrorCode);
+        Assert.Equal(4008, ex.ErrorNumber);
+
+        var updated = await Service.Update(6, Document(Enumerable.Range(0, 1000).Select(i => ("replace", "/name", (object?)("n" + i))).ToArray()), Ct);
+        Assert.Equal("n999", updated.Name);
+    }
+
     // T-19
     [Fact]
     public async Task Update_JsonPatch_AddReplaceRemove_StillApply()

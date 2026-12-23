@@ -208,6 +208,21 @@ public class JsonPatchApplyTests
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
+    private static readonly string[] NonExactOperations =
+    {
+        "{\"op\":\"7\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\"-1\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\"0\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\"test, replace\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\" add\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\"\",\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":null,\"path\":\"/k1\",\"value\":1}",
+        "{\"path\":\"/k1\",\"value\":1}",
+        "{\"op\":\"bogus\",\"path\":\"/k1\",\"value\":1}",
+    };
+
+    private static string Replace(int count) => Doc(Enumerable.Range(0, count).Select(i => "{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"n" + i + "\"}").ToArray());
+
     private static Task<TestApp> StartSpy(string mode, LoadSpy spy) =>
         Start(mode, services => services.AddScoped<IBaseService<Product, int>>(sp =>
             new SpyProductService(spy, sp.GetRequiredService<IUnitOfWork>(), sp.GetRequiredService<ILogger<BaseService<Product, int>>>())));
@@ -271,7 +286,7 @@ public class JsonPatchApplyTests
         Assert.Empty(stored.ExtraProperties);
     }
 
-    // T-10: an unknown operation name is refused before anything is applied
+    // T-10: only the exact operation names run; anything else is refused before anything is applied
     [Theory]
     [InlineData("minimal")]
     [InlineData("controller")]
@@ -280,15 +295,51 @@ public class JsonPatchApplyTests
         var spy = new LoadSpy();
         await using var app = await StartSpy(mode, spy);
 
-        var response = await Send(app, mode, 2, Doc(
-            Add("/k0", 0),
-            "{\"op\":\"bogus\",\"path\":\"/k1\",\"value\":1}",
-            Add("/k2", 2)));
+        foreach (var operation in NonExactOperations)
+        {
+            var refusal = await Refusal(await Send(app, mode, 2, Doc(Add("/k0", 0), operation, Add("/k2", 2))));
 
-        var refusal = await Refusal(response);
-        Assert.Equal((HttpStatusCode.BadRequest, "INVALID_PATCH_DOCUMENT", 4006), (refusal.Status, refusal.Code, refusal.Number));
+            Assert.Equal((HttpStatusCode.BadRequest, "INVALID_PATCH_DOCUMENT", 4006), (refusal.Status, refusal.Code, refusal.Number));
+        }
+
         Assert.Equal(0, spy.Loads);
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
+    }
+
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_OperationNamesAreMatchedIgnoringCase(string mode)
+    {
+        await using var app = await Start(mode);
+
+        var response = await Send(app, mode, 2, Doc(
+            "{\"op\":\"ADD\",\"path\":\"/k0\",\"value\":1}",
+            "{\"op\":\"Replace\",\"path\":\"/name\",\"value\":\"cased\"}"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await Stored(app, 2);
+        Assert.Equal("cased", stored.Name);
+        Assert.True(stored.ExtraProperties.ContainsKey("k0"));
+    }
+
+    // T-20: at most 1,000 operations
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_MoreThanAThousandOperations_IsRefusedBeforeLoad(string mode)
+    {
+        var spy = new LoadSpy();
+        await using var app = await StartSpy(mode, spy);
+
+        var refusal = await Refusal(await Send(app, mode, 2, Replace(1001)));
+        var loadsAfterRefusal = spy.Loads;
+        var accepted = await Send(app, mode, 2, Replace(1000));
+
+        Assert.Equal((HttpStatusCode.BadRequest, "PATCH_TOO_MANY_OPERATIONS", 4008), (refusal.Status, refusal.Code, refusal.Number));
+        Assert.Equal(0, loadsAfterRefusal);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal("n999", (await Stored(app, 2)).Name);
     }
 
     // T-18: the rule is at the routes, so a service without BaseService's patch checks gets it too
@@ -305,13 +356,15 @@ public class JsonPatchApplyTests
                      ("{\"op\":\"test\",\"path\":\"/name\",\"value\":\"x\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
                      ("{\"op\":\"copy\",\"from\":\"/name\",\"path\":\"/description\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
                      ("{\"op\":\"move\",\"from\":\"/name\",\"path\":\"/description\"}", "PATCH_OPERATION_NOT_SUPPORTED", 4007),
-                     ("{\"op\":\"bogus\",\"path\":\"/name\",\"value\":\"x\"}", "INVALID_PATCH_DOCUMENT", 4006),
-                 })
+                 }.Concat(NonExactOperations.Select(o => (o, "INVALID_PATCH_DOCUMENT", 4006))))
         {
             var refusal = await Refusal(await Send(app, mode, 2, Doc(Add("/k0", 0), operation)));
 
             Assert.Equal((HttpStatusCode.BadRequest, code, number), (refusal.Status, refusal.Code, refusal.Number));
         }
+
+        var tooMany = await Refusal(await Send(app, mode, 2, Replace(1001)));
+        Assert.Equal((HttpStatusCode.BadRequest, "PATCH_TOO_MANY_OPERATIONS", 4008), (tooMany.Status, tooMany.Code, tooMany.Number));
 
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
@@ -372,19 +425,20 @@ public class JsonPatchApplyTests
         Assert.Empty((await Stored(app, 2)).ExtraProperties);
     }
 
-    [Fact]
-    public async Task Patch_ManyCopies_AreRefusedWithBoundedAllocation()
+    // T-21 (routes): an unknown path lands in the addressed entity's own bag only
+    [Theory]
+    [InlineData("minimal")]
+    [InlineData("controller")]
+    public async Task Patch_UnknownPath_WritesOnlyTheTargetsBag(string mode)
     {
-        await using var app = await Start("minimal");
-        var operations = new List<string> { "{\"op\":\"add\",\"path\":\"/extraProperties/a\",\"value\":{\"x\":1}}" };
-        operations.AddRange(Enumerable.Range(0, 30).Select(i => "{\"op\":\"copy\",\"from\":\"/extraProperties/a\",\"path\":\"/extraProperties/a/y" + i + "\"}"));
-        var before = GC.GetTotalAllocatedBytes();
+        await using var app = await Start(mode);
 
-        var response = await Send(app, "minimal", 2, Doc(operations.ToArray()));
+        var response = await Send(app, mode, 2, Doc(Add("/k0", 0)));
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.True(GC.GetTotalAllocatedBytes() - before < 50_000_000);
-        Assert.Empty((await Stored(app, 2)).ExtraProperties);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new[] { "k0" }, (await Stored(app, 2)).ExtraProperties.Keys);
+        await using var fresh = app.Db.CreateContext();
+        Assert.All(fresh.Categories.ToList(), c => Assert.Empty(c.ExtraProperties));
     }
 
     // T-11
