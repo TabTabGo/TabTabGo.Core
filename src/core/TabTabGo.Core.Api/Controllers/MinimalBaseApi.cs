@@ -71,6 +71,8 @@ public class EntityRouterOptions<TEntity, TKey, TViewModel, TCreateRequest, TUpd
 /// </summary>
 public static class SetupEntityRouters
 {
+    private const int MaxPatchOperations = 1000;
+
     /// <summary>
     /// Maps the entity routes: search (GET), get (GET id), export (POST export/format), create (POST), patch (PATCH id) and delete (DELETE id).
     /// Services are resolved per request, so scoped services (and their DbContext) are never shared between requests.
@@ -300,9 +302,9 @@ public static class SetupEntityRouters
 
             try
             {
-                if (changes.Operations.Count > 1000)
+                if (changes.Operations.Count > MaxPatchOperations)
                 {
-                    throw new ApiException("The JSON Patch document has more than 1000 operations.", statusCode: HttpStatusCode.BadRequest,
+                    throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
                         code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
                 }
 

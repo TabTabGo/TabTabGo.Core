@@ -34,6 +34,8 @@ public class EntityControllerBase<TEntity, TKey, TViewModel, TCreateRequest, TUp
     where TCreateRequest : class
     where TUpdateRequest : class
 {
+    private const int MaxPatchOperations = 1000;
+
     private string EntityName => typeof(TEntity).Name;
 
     /// <summary>Logger.</summary>
@@ -268,9 +270,9 @@ public class EntityControllerBase<TEntity, TKey, TViewModel, TCreateRequest, TUp
 
         try
         {
-            if (changes.Operations.Count > 1000)
+            if (changes.Operations.Count > MaxPatchOperations)
             {
-                throw new ApiException("The JSON Patch document has more than 1000 operations.", statusCode: HttpStatusCode.BadRequest,
+                throw new ApiException($"The JSON Patch document has more than {MaxPatchOperations} operations.", statusCode: HttpStatusCode.BadRequest,
                     code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
             }
 
