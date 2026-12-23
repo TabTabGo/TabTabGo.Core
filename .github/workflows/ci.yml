@@ -69,3 +69,33 @@ jobs:
           set -euo pipefail
           version="$(python3 scripts/release_verify.py version)"
           python3 scripts/check_pack_output.py out --version "$version" --ids-file scripts/expected-packages.txt --tfm net10.0 --require-readme --require-license
+
+  # The same build and tests against the JsonPatch version before the floor, so a consumer that resolves the older package is covered.
+  # The property is passed on the command line only; release.yml never sets it, so a pack always carries the floor.
+  jsonpatch-previous:
+    name: jsonpatch-previous
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET (SDK from global.json)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Script self-tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Restore (JsonPatch 10.0.14)
+        run: dotnet restore TabTabGo.Core.sln -p:TtgJsonPatchVersion=10.0.14 -p:ApiCompatGate=false
+
+      - name: Build (JsonPatch 10.0.14; warnings are errors)
+        run: dotnet build TabTabGo.Core.sln -c Release -warnaserror --no-restore -p:TtgJsonPatchVersion=10.0.14 -p:ApiCompatGate=false
+
+      - name: Test (JsonPatch 10.0.14)
+        run: dotnet test --solution TabTabGo.Core.sln -c Release --no-build -p:TtgJsonPatchVersion=10.0.14 -p:ApiCompatGate=false

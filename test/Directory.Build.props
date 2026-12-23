@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- read by JsonPatchMatrix_LoadedPackageMatchesTheLeg: proves which JsonPatch the leg ran -->
+    <AssemblyMetadata Include="TtgJsonPatchVersion" Value="$(TtgJsonPatchVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
