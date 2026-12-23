@@ -9,10 +9,39 @@ ASP.NET Core **entity routes**, middlewares, and a JSON layer that works with bo
 | Line | Runtime | Package version | Notes |
 |---|---|---|---|
 | **8.x** | .NET 8 (support ends 2026-11-10) | 8.0.1 | bridge release: vulnerable packages cleared; security fix: exceptions are no longer serialised to API clients (R4-2) |
-| **10.x** (this branch) | .NET 10 (LTS to 2028-11-14) | **10.0.0** | every package latest stable, all known bugs fixed, STJ + Newtonsoft interop, full tests |
+| **10.x** (this branch) | .NET 10 (LTS to 2028-11-14) | **10.0.1** | every package latest stable, all known bugs fixed, STJ + Newtonsoft interop, full tests |
 | 11.x | .NET 11 | 11.0.0 | retarget of 10.x, see the release notes of that line |
 
 Everything below describes the 10.x line. The TFM is `net10.0` only; there is no multi-targeting.
+
+## What changed in 10.0.1
+
+> **TabTabGo.Core 10.0.0 and 11.0.0 can lose PATCH data silently with Microsoft.AspNetCore.JsonPatch 10.0.16 / 11.0.1 or later;
+> fixed in 10.0.1 and 11.0.1.** JsonPatch 10.0.16 and 11.0.1 stop applying a patch document after the first error that the
+> document's error callback receives. Core 10.0.0 and 11.0.0 use that callback to store values sent to paths that are not entity
+> properties in `ExtraProperties`. An application on Core 10.0.0 or 11.0.0 that resolves the newer JsonPatch, directly or through a
+> package such as `Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.16 / 11.0.1, answers a PATCH with several such operations with
+> 200 OK but stores only the first of them and skips every later operation in the document, known properties included; no error is
+> returned or logged. The extra-property limits still hold. Move all TabTabGo.Core packages to 10.0.1 / 11.0.1, which apply every
+> operation in order on every JsonPatch version (they require JsonPatch 10.0.16 / 11.0.1). Until you can, keep JsonPatch at 10.0.14 /
+> 11.0.0 (check with `dotnet list package --include-transitive`). If your own code calls `JsonPatchDocument.ApplyTo(target,
+> errorCallback)` and expects the callback to let the patch continue, call `ApplyTo(target, new ObjectAdapter(document.ContractResolver,
+> errorCallback), errorCallback)` instead. New in 10.0.1 / 11.0.1: a document that names more than 100 extra-property keys is refused
+> with 400 `EXTRA_PROPERTIES_LIMIT` before anything is applied. TabTabGo.Core 8.x is not affected.
+
+- **PATCH:** `EntityControllerBase`, `MapEntityRoutes` and `BaseService.Update(id, JsonPatchDocument)` apply every operation in
+  document order; a JsonPatch error is handed to the extra-properties handler and the patch continues. The package floor is now
+  `Microsoft.AspNetCore.JsonPatch` 10.0.16; the tests run on 10.0.16 and on 10.0.14.
+- **Extra-property keys:** a document may name at most 100 distinct keys (`add` / `replace` on a path that is not an entity property,
+  or on `/extraProperties/{key}`); more is refused with 400 `EXTRA_PROPERTIES_LIMIT` before the entity is loaded. Two narrow
+  differences from 10.0.0 on JsonPatch 10.0.14: a document that names more than 100 distinct keys is refused even if it removes keys in
+  between so the bag would never exceed 100, and a document that breaks this limit **and** names a scope-defining property now answers
+  `EXTRA_PROPERTIES_LIMIT` instead of `PROTECTED_PROPERTY`. Both are 400 and nothing is saved either way.
+- **Packages refreshed:** Microsoft.Extensions.Logging.Abstractions, Localization.Abstractions, EF Core and EF Core Relational 10.0.16;
+  AspNetCore.OData 9.7.1 (new default query limits: function-call depth 15, `matchesPattern` timeout 250 ms, select/expand nodes 500,
+  request body 100 MB); LinqKit.Core 1.3.2; LinqKit.Microsoft.EntityFrameworkCore 10.1.2.
+- **No public API change.** The build compares the packages with the published 10.0.0 in strict mode (a patch can neither remove nor
+  add public API).
 
 ## 2. Packages
 
@@ -368,7 +397,9 @@ becomes `ApiException`; `ISecurityService` and `IParseClaimsPrincipal` are gener
   language version, nullable, NuGet audit (vulnerabilities fail the build) and package metadata;
   `Directory.Packages.props` holds every package version (central package management).
 * `dotnet build -c Release -warnaserror` must be clean. `dotnet pack -c Release` produces the six packages; package
-  validation compares against the published `8.0.1`, with the package hashes pinned in `scripts/baseline.json`.
+  validation compares against the latest published release of the line (`10.0.0`), with the package hashes pinned in
+  `scripts/baseline.json`; a patch release is validated in strict mode (no public API added or removed). CI also runs the tests on
+  the previous JsonPatch (`-p:TtgJsonPatchVersion=10.0.14`).
 * Publishing is driven by stable version tags only (`v10.0.0`); pre-release tags are refused.
 
 ## 9. License
