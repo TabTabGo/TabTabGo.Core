@@ -1,30 +1,36 @@
-﻿namespace TabTabGo.Core.Extensions;
+namespace TabTabGo.Core.Extensions;
 
+/// <summary>
+/// Helpers for strings.
+/// </summary>
 public static class StringExtensions
 {
+    /// <summary>Upper-cases the first character.</summary>
     public static string FirstCharToUpper(this string input)
     {
         switch (input)
         {
             case null: throw new ArgumentNullException(nameof(input));
             case "": throw new ArgumentException($"{nameof(input)} cannot be empty", nameof(input));
-            default: return input.First().ToString().ToUpper() + input.Substring(1);
+            default: return char.ToUpperInvariant(input[0]) + input.Substring(1);
         }
     }
-    
-    public static JObject DeserializeToJson(this string json)
+
+    /// <summary>Parses JSON text to an object; null when the root is not an object.</summary>
+    public static JsonObject? DeserializeToJson(this string json)
     {
-        return JObject.Parse(json);
+        return JsonNode.Parse(json) as JsonObject;
     }
 
-    public static JArray DeserializeToJArray(this string json)
+    /// <summary>Parses JSON text to an array; null when the root is not an array.</summary>
+    public static JsonArray? DeserializeToJArray(this string json)
     {
-        return JArray.Parse(json);
+        return JsonNode.Parse(json) as JsonArray;
     }
 
+    /// <summary>Deserializes JSON text with the shared options.</summary>
     public static T? Deserialize<T>(this string serializedObj)
     {
-        return JsonConvert.DeserializeObject<T>(serializedObj, JsonExtensions.JsonOptions);
+        return JsonSerializer.Deserialize<T>(serializedObj, JsonExtensions.JsonOptions);
     }
 }
-

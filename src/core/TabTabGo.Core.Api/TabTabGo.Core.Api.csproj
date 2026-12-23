@@ -1,34 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net6.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <PackageVersion>$(VersionSuffix)</PackageVersion>
     <Title>TabTabGo Core Api</Title>
-    <Description>Reusabe functions and class for any Asp.Net API </Description>
-    <Copyright>TabTabGo</Copyright>
-    <RepositoryUrl>https://github.com/TabTabGo/TabTabGo.Core</RepositoryUrl>
-    <PackageTags>ASP.Net Api core</PackageTags>
-    <PackageReleaseNotes>Migrate from TTG.Core.Api</PackageReleaseNotes>
-    <PackageIcon>logo@32.png</PackageIcon>
+    <Description>Reusable ASP.NET Core helpers: entity route generation (minimal API), legacy controller base, error handling and request logging middlewares.</Description>
+    <PackageTags>aspnetcore;api;minimal-api;middleware</PackageTags>
+    <!-- The ASP.NET route-handler analyzer of the .NET 10 SDK (seen on 10.0.401 and 10.0.404) throws a NullReferenceException
+         (AD0001) on generic handlers with Results<...> return types; it is an analyzer defect, not a code issue. Conditioned on the
+         SDK major, not the patch: global.json rolls forward within the feature band and CI installs a newer patch than a laptop.
+         TODO: remove when the first .NET 10 SDK that fixes it is the minimum in global.json. -->
+    <NoWarn Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.0'))">$(NoWarn);AD0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\..\assets\logo@32.png">
-      <Pack>True</Pack>
-      <PackagePath></PackagePath>
-      <Link>logo@32.png</Link>
-    </None>
+    <PackageReference Include="Microsoft.AspNetCore.OData" />
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="Controllers\" />
+    <ProjectReference Include="..\TabTabGo.Core\TabTabGo.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TabTabGo.Core.Api.Tests" />
   </ItemGroup>
 
 </Project>

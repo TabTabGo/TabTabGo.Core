@@ -1,28 +1,53 @@
-﻿using System.Xml;
+using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Serialization;
+using TabTabGo.Core.Json;
+using JsonSerializer = System.Text.Json.JsonSerializer;
+
 
 namespace TabTabGo.Core;
 
 /// <summary>
-/// TODO make sure create extenstion for each function
+/// Serialize engine to handle all serialization and deserialization
 /// </summary>
 public static class SerializerEngine
 {
-    private static JsonSerializerSettings _jsonSerializationSettings;
-    private static JsonSerializerSettings GetJsonSerializationSettings()
-    {
-        if (_jsonSerializationSettings == null)
-        {
-            _jsonSerializationSettings = new JsonSerializerSettings();
-            _jsonSerializationSettings.ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore;
-            _jsonSerializationSettings.PreserveReferencesHandling = Newtonsoft.Json.PreserveReferencesHandling.None;
-        }
+    private static readonly JsonSerializerOptions SharedOptions = BuildOptions();
 
-        return _jsonSerializationSettings;
+    private static JsonSerializerOptions BuildOptions()
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            IgnoreReadOnlyProperties = true,
+            AllowTrailingCommas = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            WriteIndented = true,
+            Converters =
+            {
+                new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)
+            }
+        };
+        options.AddTabTabGoConverters();
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
     }
 
+    /// <summary>
+    /// Default Json Serialization Settings. The instance is shared and read-only (mutating it throws);
+    /// use <see cref="CreateJsonSerializerOptions"/> to get a mutable copy.
+    /// </summary>
+    public static JsonSerializerOptions JsonSerializationSettings => SharedOptions;
+
+    /// <summary>
+    /// Creates a mutable copy of <see cref="JsonSerializationSettings"/>.
+    /// </summary>
+    public static JsonSerializerOptions CreateJsonSerializerOptions() => new(SharedOptions);
+
     #region Xml Serialization
+
     /// <summary>
     /// Serialize Object to xml 
     /// </summary>
@@ -30,6 +55,7 @@ public static class SerializerEngine
     /// <returns></returns>
     public static string ObjectToXml(object obj)
     {
+        ArgumentNullException.ThrowIfNull(obj);
         var xsSerializer = new XmlSerializer(obj.GetType());
         var xml = string.Empty;
 
@@ -44,152 +70,337 @@ public static class SerializerEngine
 
         return xml;
     }
+
     /// <summary>
     /// Deserialize xml to object
     /// </summary>
     /// <typeparam name="T"></typeparam>
     /// <param name="xml"></param>
     /// <returns></returns>
-    public static T XmlToObject<T>(string xml) where T : class
+    public static T? XmlToObject<T>(string xml) where T : class
     {
+        ArgumentNullException.ThrowIfNull(xml);
         var xsSerializer = new XmlSerializer(typeof(T));
-        T result = null;
-        using (TextReader reader = new StringReader(xml))
-        {
-            result = (T)xsSerializer.Deserialize(reader);
-        }
-
-        return result;
+        using TextReader reader = new StringReader(xml);
+        return xsSerializer.Deserialize(reader) as T;
     }
 
+    /// <summary>
+    /// Convert xml to json
+    /// </summary>
+    /// <param name="xml"></param>
+    /// <returns></returns>
     public static string XmlToJson(string xml)
     {
         var doc = XDocument.Parse(xml);
         return XmlToJson(doc);
     }
 
-    public static string XmlToJson(XDocument xDocument, string empty = "{}")
+    /// <summary>
+    /// Serialize XmlNode to json
+    /// </summary>
+    /// <param name="xmlNode"></param>
+    /// <returns></returns>
+    public static string XmlToJson(XmlNode xmlNode)
     {
-        var sJson = JsonConvert.SerializeXNode(xDocument, Newtonsoft.Json.Formatting.None, true);
-        return sJson == "null" ? empty : sJson;
+        ArgumentNullException.ThrowIfNull(xmlNode);
+        return XmlToJson(XDocument.Parse(xmlNode.OuterXml));
     }
 
-    public static string XmlToJson(XmlDocument xDocument, string empty = "{}")
+    /// <summary>
+    /// Serialize XDocument to json
+    /// </summary>
+    /// <param name="xDocument"></param>
+    /// <param name="empty"></param>
+    /// <returns></returns>
+    public static string XmlToJson(XDocument? xDocument, string empty = "{}")
     {
-        var sJson = JsonConvert.SerializeXmlNode(xDocument, Newtonsoft.Json.Formatting.None, true);
-        return sJson == "null" ? empty : sJson;
+        if(xDocument == null) return empty;
+        return xDocument.Root == null ? empty : XElementToJsonObject(xDocument.Root).ToString();
     }
 
-    public static dynamic XmlToDynamic(XDocument xDocument)
+    /// <summary>
+    /// 
+    /// </summary>
+    /// <param name="xDocument"></param>
+    /// <returns></returns>
+    public static dynamic? XmlToDynamic(XDocument? xDocument)
     {
         var json = XmlToJson(xDocument);
         return JsonToDynamic(json);
     }
 
-    public static dynamic XmlToDynamic(string xml)
+    /// <summary>
+    /// Convert xml string to a dynamic json node
+    /// </summary>
+    /// <param name="xml">xml text; empty returns an empty object</param>
+    public static dynamic? XmlToDynamic(string xml)
     {
         if (string.IsNullOrEmpty(xml))
         {
-            dynamic obj = new JObject();
+            dynamic obj = new JsonObject();
             return obj;
         }
+
         var json = XmlToJson(xml);
         return JsonToDynamic(json);
     }
+
+    /// <summary>
+    /// Children of the element become properties; attributes become "@name"; repeated child names become an array;
+    /// an element with attributes and text keeps its text under "#text".
+    /// </summary>
+    private static JsonObject XElementToJsonObject(XElement? element)
+    {
+        var jsonObject = new JsonObject();
+        if (element == null) return jsonObject;
+
+        AddAttributes(element, jsonObject);
+        foreach (var child in element.Elements())
+        {
+            var name = child.Name.LocalName;
+            JsonNode value = XElementToJsonValue(child);
+            if (!jsonObject.TryGetPropertyValue(name, out var existing))
+            {
+                jsonObject[name] = value;
+            }
+            else if (existing is JsonArray array)
+            {
+                array.Add(value);
+            }
+            else
+            {
+                jsonObject[name] = new JsonArray(existing!.DeepClone(), value); // justified: the property exists, TryGetPropertyValue just returned true
+            }
+        }
+
+        return jsonObject;
+    }
+
+    private static JsonNode XElementToJsonValue(XElement element)
+    {
+        if (element.HasElements)
+        {
+            return XElementToJsonObject(element);
+        }
+
+        if (!element.HasAttributes)
+        {
+            return JsonValue.Create(element.Value)!; // justified: Create returns null only for a null argument, and Value is never null
+        }
+
+        var jsonObject = new JsonObject();
+        AddAttributes(element, jsonObject);
+        if (element.Value.Length > 0)
+        {
+            jsonObject["#text"] = element.Value;
+        }
+
+        return jsonObject;
+    }
+
+    private static void AddAttributes(XElement element, JsonObject target)
+    {
+        foreach (var attribute in element.Attributes().Where(a => !a.IsNamespaceDeclaration))
+        {
+            target["@" + attribute.Name.LocalName] = attribute.Value;
+        }
+    }
+
     #endregion
 
     #region Dynamic Serialization
-    public static string DynamicToJson(dynamic dObject)
+
+    /// <summary>Serialize a dynamic value to json text.</summary>
+    public static string DynamicToJson(dynamic? dObject)
     {
-        return JsonConvert.SerializeObject(dObject, GetJsonSerializationSettings());
+        // a dynamic argument would be bound at run time to the wrong Serialize overload
+        object? value = dObject;
+        return value is null ? "null" : JsonSerializer.Serialize(value, value.GetType(), JsonSerializationSettings);
     }
 
-    public static XDocument DynamicToXml(dynamic dObject)
+    /// <summary>Serialize a dynamic value to xml.</summary>
+    public static XDocument DynamicToXml(dynamic? dObject)
     {
         var json = DynamicToJson(dObject);
         return JsonToXml(json);
     }
+
     #endregion
 
     #region Json Serialization
 
-    public static dynamic ObjectToDynamic(object obj)
+    /// <summary>
+    /// Serialize object to dynamic object
+    /// </summary>
+    /// <param name="obj"></param>
+    /// <returns></returns>
+    public static dynamic? ObjectToDynamic(object obj)
     {
-        return JObject.Parse(ObjectToJson(obj));
+        return JsonNode.Parse(ObjectToJson(obj));
     }
 
+    /// <summary>
+    /// Serialize object to json string 
+    /// </summary>
+    /// <param name="obj"></param>
+    /// <returns></returns>
     public static string ObjectToJson(object obj)
     {
-        return JsonConvert.SerializeObject(obj, GetJsonSerializationSettings());
+        return JsonSerializer.Serialize(obj, JsonSerializationSettings);
     }
 
-    public static T JsonToObject<T>(string json)
+    /// <summary>
+    /// Deserialize json string to object
+    /// </summary>
+    /// <typeparam name="T"></typeparam>
+    /// <param name="json"></param>
+    /// <returns></returns>
+    public static T? JsonToObject<T>(string json)
     {
-        return JsonConvert.DeserializeObject<T>(json, GetJsonSerializationSettings());
+        return JsonSerializer.Deserialize<T>(json, JsonSerializationSettings);
     }
 
-    public static XDocument JsonToXml(string json)
+    /// <summary>
+    /// Convert json to xml
+    /// </summary>
+    /// <param name="json">Json string</param>
+    /// <param name="rootFieldName"> root field name </param>
+    /// <returns>converted XDocument from json</returns>
+    public static XDocument JsonToXml(string json, string rootFieldName = "root")
     {
         if (string.IsNullOrEmpty(json))
         {
-            var xDoc = XDocument.Parse("<root/>");
-
-            return xDoc;
+            return XDocument.Parse("<root/>");
         }
-        return JsonConvert.DeserializeXNode(json, "root", true);
+
+        var rootElement = JsonToXElement(json, rootFieldName);
+        return new XDocument(rootElement);
     }
 
-    public static dynamic JsonToDynamic(string json)
+    private static XElement JsonToXElement(string json, string rootFieldName)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        return JsonElementToXElement(new XElement(XmlConvert.EncodeLocalName(rootFieldName)), document.RootElement);
+    }
+
+    private static XElement JsonElementToXElement(XElement parent, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (JsonProperty prop in element.EnumerateObject())
+                {
+                    if (prop.Name.StartsWith('@') && prop.Name.Length > 1 && prop.Value.ValueKind != JsonValueKind.Object
+                        && prop.Value.ValueKind != JsonValueKind.Array)
+                    {
+                        parent.SetAttributeValue(XmlConvert.EncodeLocalName(prop.Name[1..]), prop.Value.ToString());
+                    }
+                    else if (prop.Name == "#text")
+                    {
+                        parent.Add(prop.Value.ToString());
+                    }
+                    else
+                    {
+                        parent.Add(JsonElementToXElement(new XElement(XmlConvert.EncodeLocalName(prop.Name)), prop.Value));
+                    }
+                }
+                break;
+            case JsonValueKind.Array:
+                int i = 0;
+                foreach (JsonElement value in element.EnumerateArray())
+                {
+                    parent.Add(JsonElementToXElement(new XElement($"{parent.Name}{i++}"), value));
+                }
+                break;
+            default:
+                parent.Value = element.ToString();
+                break;
+        }
+        return parent;
+    }
+    /// <summary>
+    /// Parse json string to dynamic object
+    /// </summary>
+    /// <param name="json"></param>
+    /// <returns></returns>
+    public static dynamic? JsonToDynamic(string json)
     {
         if (string.IsNullOrEmpty(json) || json == "null")
         {
-            dynamic obj = new JObject();
+            dynamic obj = new JsonObject();
             return obj;
         }
-        return JObject.Parse(json);
+
+        return JsonNode.Parse(json);
     }
+
     #endregion
 
     #region Enum Serialization
+
+    /// <summary>
+    /// Convert an enum type to a json array of <c>{ id, name }</c>
+    /// </summary>
+    /// <param name="enumerationType">enum type</param>
     public static dynamic EnumToDynamic(Type enumerationType)
     {
-        dynamic json = new JArray() as dynamic;
-
+        ArgumentNullException.ThrowIfNull(enumerationType);
+        var json = new JsonArray();
         foreach (var enumeration in Enum.GetValues(enumerationType))
         {
-            var obj = new JObject() as dynamic;
-            obj.id = (int)enumeration;
-            obj.name = enumeration.ToString();
-
-            json.Add(obj);
+            json.Add(EnumToJsonObject(enumeration));
         }
 
         return json;
     }
 
+    /// <summary>
+    /// Convert an enum type to a json string of <c>{ id, name }</c> items
+    /// </summary>
+    /// <param name="enumerationType">enum type</param>
     public static string EnumToJson(Type enumerationType)
     {
         return DynamicToJson(EnumToDynamic(enumerationType));
     }
 
+    /// <summary>
+    /// Convert one enum value to a json object <c>{ id, name }</c>
+    /// </summary>
+    /// <param name="enumeration">enum value</param>
     public static dynamic EnumToDynamic(object enumeration)
     {
-        var obj = new JObject() as dynamic;
-        obj.id = (int)enumeration;
-        obj.name = enumeration.ToString();
-
-        return obj;
+        ArgumentNullException.ThrowIfNull(enumeration);
+        return EnumToJsonObject(enumeration);
     }
 
+    /// <summary>
+    /// Convert one enum value to a json string <c>{ id, name }</c>
+    /// </summary>
+    /// <param name="enumeration">enum value</param>
     public static string EnumToJson(object enumeration)
     {
         return DynamicToJson(EnumToDynamic(enumeration));
     }
+
+    private static JsonNode EnumId(object enumeration)
+    {
+        var id = Convert.ToInt64(enumeration, CultureInfo.InvariantCulture);
+        return id is >= int.MinValue and <= int.MaxValue ? JsonValue.Create((int)id) : JsonValue.Create(id);
+    }
+
+    private static JsonObject EnumToJsonObject(object enumeration) => new()
+    {
+        ["id"] = EnumId(enumeration),
+        ["name"] = enumeration.ToString() ?? string.Empty,
+    };
+
     #endregion
 
     #region Map Dictionary To Json
+
     /// <summary>
-    /// converts keyvalue pair  into a dynamic object (json)  
+    /// converts key-value pair  into a dynamic object (json)  
     /// </summary>
     /// <example>
     /// a dictionary with following items:-
@@ -199,7 +410,7 @@ public static class SerializerEngine
     ///     arr1_0_item         arrayval1
     ///     arr1_1_item         arrayval2
     ///     prop2               val2
-    ///will convert into following JObject
+    ///will convert into following JsonObject
     ///{
     ///     prop1: "val1",
     ///     obj1: {
@@ -215,118 +426,116 @@ public static class SerializerEngine
     /// </example>
     /// <param name="dictionary"></param>
     /// <param name="separator">list of separator for property path. default is "_" and "." </param>
-    /// <returns>JObject</returns>
-    public static JObject ConvertDictionaryToJson(Dictionary<string, string> dictionary, char[]? separator = null)
+    /// <returns>JsonObject</returns>
+    public static JsonObject ConvertDictionaryToJson(Dictionary<string, string?> dictionary, char[]? separator = null)
     {
-        var jResult = new JObject();
+        ArgumentNullException.ThrowIfNull(dictionary);
+        var jResult = new JsonObject();
         separator ??= new[] { '_', '.' };
         foreach (var keyValuePair in dictionary)
         {
-            MapToJObject(keyValuePair.Key.Split(separator), jResult, keyValuePair.Value);
+            MapToJsonObject(keyValuePair.Key.Split(separator), jResult, keyValuePair.Value);
         }
 
         return jResult;
     }
 
     /// <summary>
-    /// 
+    /// Map keyvalue pair to json object 
     /// </summary>
     /// <param name="tokens">property path in list of token</param>
     /// <param name="jObj">Json Object</param>
     /// <param name="value">Property path value</param>
-    public static void MapToJObject(string[] tokens, JObject jObj, string value)
+    public static void MapToJsonObject(string[] tokens, JsonObject jObj, string? value)
     {
-        var jCurrent = jObj;
-        for (int t = 0; t < tokens.Length; t++)
+        ArgumentNullException.ThrowIfNull(tokens);
+        ArgumentNullException.ThrowIfNull(jObj);
+        var current = jObj;
+        for (var t = 0; t < tokens.Length; t++)
         {
-            if (t < tokens.Length - 1)
+            var name = tokens[t];
+            var isLast = t == tokens.Length - 1;
+            if (isLast)
             {
-                bool isArray = false;
-                int index = 0;
-                isArray = int.TryParse(tokens[t + 1], out index);
-                if (jCurrent == null)
+                current[name] = ParseScalar(value);
+                return;
+            }
+
+            if (TryGetIndex(tokens[t + 1], out var index))
+            {
+                // the index comes from a key the caller sent: it must not be able to allocate an arbitrarily large array
+                if (index > MaxArrayIndex)
                 {
-                    jCurrent = new JObject(tokens[t]);
+                    throw new ArgumentOutOfRangeException(nameof(tokens), index, $"An array index above {MaxArrayIndex} is not accepted.");
                 }
-                else if (jCurrent[tokens[t]] == null) // || !(jCurrent[tokens[t]] is JObject) || !(jCurrent[tokens[t]] is JArray))
+
+                if (current[name] is not JsonArray array)
                 {
-                    if (isArray)
-                    {
-                        jCurrent.Add(new JProperty(tokens[t], new JArray()));
-                        JArray currentArray = jCurrent[tokens[t]] as JArray;
-                        currentArray.Insert(index, new JObject());
-                        jCurrent = currentArray[index] as JObject;
-                        t++;
-                    }
-                    else
-                    {
-                        jCurrent.Add(new JProperty(tokens[t], new JObject()));
-                        jCurrent = jCurrent[tokens[t]] as JObject;
-                    }
+                    array = new JsonArray();
+                    current[name] = array;
                 }
-                else
+
+                while (array.Count <= index)
                 {
-                    if (isArray)
-                    {
-                        JArray currentArray = jCurrent[tokens[t]] as JArray;
-                        if (currentArray.Count <= index)
-                        {
-                            currentArray.Insert(index, new JObject());
-                            jCurrent = currentArray[index] as JObject;
-                        }
-                        else
-                        {
-                            jCurrent = currentArray[index] as JObject;
-                        }
-                        t++;
-                    }
-                    else
-                    {
-                        jCurrent = jCurrent[tokens[t]] as JObject;
-                    }
+                    array.Add(null);
                 }
+
+                if (t + 1 == tokens.Length - 1)
+                {
+                    // primitive array item: arr_0 = value
+                    array[index] = ParseScalar(value);
+                    return;
+                }
+
+                if (array[index] is not JsonObject element)
+                {
+                    element = new JsonObject();
+                    array[index] = element;
+                }
+
+                current = element;
+                t++; // the index token is consumed
             }
             else
             {
-                JProperty prop = null;
-
-                if (jCurrent[tokens[t]] == null)
+                if (current[name] is not JsonObject child)
                 {
-                    prop = new JProperty(tokens[t], null);
-                    jCurrent.Add(prop);
-                }
-                else
-                {
-                    prop = jCurrent[tokens[t]] as JProperty;
+                    child = new JsonObject();
+                    current[name] = child;
                 }
 
-                string stringVal = value ?? string.Empty;
-                long longVal = 0;
-                double doubleVal = 0.0;
-                bool booleanVal = false;
-                bool isLong = long.TryParse(stringVal, out longVal);
-                bool isDouble = double.TryParse(stringVal, out doubleVal);
-                bool isBoolean = bool.TryParse(stringVal, out booleanVal);
-                if (isLong)
-                    prop.Value = longVal;
-                else if (isDouble)
-                    prop.Value = doubleVal;
-                else if (isBoolean)
-                    prop.Value = booleanVal;
-                else
-                    prop.Value = stringVal;
+                current = child;
             }
-
         }
     }
+
+    /// <summary>Largest array index <see cref="MapToJsonObject"/> accepts; lower indexes pad the array with nulls.</summary>
+    public const int MaxArrayIndex = 10_000;
+
+    private static bool TryGetIndex(string token, out int index) =>
+        int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out index);
+
+    private static JsonNode ParseScalar(string? value)
+    {
+        var text = value ?? string.Empty;
+        if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var longVal))
+            return JsonValue.Create(longVal);
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleVal) && double.IsFinite(doubleVal))
+            return JsonValue.Create(doubleVal);
+        if (bool.TryParse(text, out var booleanVal))
+            return JsonValue.Create(booleanVal);
+        return JsonValue.Create(text);
+    }
+
     #endregion
 
     #region Map Json To Dictionary
+
     /// <summary>
     /// converts a dynamic object (json) into a keyvalue pair where both key and value are strings
     /// </summary>
     /// <example>
-    /// Following JObject :-
+    /// Following JsonObject :-
     /// {
     ///     prop1: "val1",
     ///     obj1: {
@@ -350,7 +559,7 @@ public static class SerializerEngine
     /// <param name="jObj">dynamic object (json)</param>
     /// <param name="separator">properties path separator. default is "_"</param>
     /// <returns><![CDATA[Dictionary<string,string>]]></returns> 
-    public static Dictionary<string, string> ConvertJsonToDictionary(JObject? jObj, string? separator = null)
+    public static Dictionary<string, string> ConvertJsonToDictionary(JsonObject? jObj, string? separator = null)
     {
         var result = new Dictionary<string, string>();
         if (string.IsNullOrEmpty(separator))
@@ -359,62 +568,33 @@ public static class SerializerEngine
         }
 
         if (jObj == null) return result;
-        foreach (KeyValuePair<string, JToken> kvJson in jObj)
-        {
-            AddKeyValue("", kvJson.Key, kvJson.Value, separator, result);
-        }
-
+        Flatten(string.Empty, jObj, separator, result);
         return result;
     }
 
-    private static void AddKeyValue(string fullKey, string key, JToken token, string separator, Dictionary<string, string> result)
+    private static void Flatten(string path, JsonNode? node, string separator, Dictionary<string, string> result)
     {
-        Type tokenType = token.GetType();
-
-        if (tokenType == typeof(JValue))
+        switch (node)
         {
-            string newKey = fullKey;
-            if (!string.IsNullOrEmpty(newKey))
-                newKey += separator + key;
-            else
-                newKey = key;
-
-            result.Add(newKey, token.ToString());
-        }
-        else
-        {
-            if (string.IsNullOrEmpty(fullKey))
-                fullKey = key;
-            else
-                fullKey = fullKey + separator + key;
-
-            if (tokenType == typeof(JObject))
-            {
-                foreach (KeyValuePair<string, JToken> kvJson in ((JObject)token))
+            case JsonObject jsonObject:
+                foreach (var (name, child) in jsonObject)
                 {
-                    AddKeyValue(fullKey, kvJson.Key, kvJson.Value, separator, result);
+                    Flatten(path.Length == 0 ? name : path + separator + name, child, separator, result);
                 }
-            }
-            if (tokenType == typeof(JArray))
-            {
-                JArray arrToken = (JArray)token;
-                for (int index = 0; index < arrToken.Count; index++)
-                {
-                    foreach (KeyValuePair<string, JToken> kvJson in ((JObject)arrToken[index]))
-                    {
-                        string arrayKey = string.Empty;
-                        if (string.IsNullOrEmpty(fullKey))
-                            arrayKey = key + separator + index.ToString();
-                        else
-                            arrayKey = fullKey + separator + index.ToString();
 
-                        AddKeyValue(arrayKey, kvJson.Key, kvJson.Value, separator, result);
-                    }
+                break;
+            case JsonArray jsonArray:
+                for (var index = 0; index < jsonArray.Count; index++)
+                {
+                    Flatten(path + separator + index.ToString(CultureInfo.InvariantCulture), jsonArray[index], separator, result);
                 }
-            }
+
+                break;
+            default:
+                result[path] = node?.ToString() ?? string.Empty;
+                break;
         }
     }
+
     #endregion
-
 }
-
