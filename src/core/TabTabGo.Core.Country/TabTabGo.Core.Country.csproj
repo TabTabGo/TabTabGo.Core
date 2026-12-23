@@ -3,7 +3,10 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>8.0.2</Version>
+    <Version>8.1.0</Version>
+    <!-- compared with the latest published release: an addition passes, a removal or a break fails the pack -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>8.0.2</PackageValidationBaselineVersion>
     <Title>Country Library</Title>
     <Authors>TabTabGo</Authors>
     <Description>a core library return list of country propertoes and required funcationlied </Description>
