@@ -197,7 +197,7 @@ compares the text of the elements: `column.exist('//*[text() = sql:variable("@p0
 
 * **DELETE is a soft delete**: it sets `IsEnabled = false`. The row stays, and GET by id and search still return it unless
   your scope criteria or a query filter exclude disabled entities.
-* **PATCH guards.** A patch cannot touch the key, the audit fields, `IsEnabled` or related entities (400
+* **PATCH guards.** A patch cannot touch the key, the audit fields, `IsEnabled` or related entities (through the entity's own properties; see the 10.0.1 known limitation) (400
   `PROTECTED_PROPERTY`; names are resolved to the CLR property first, so `tenant_id`, `TENANTID` and `tenantid` are the same
   property). Override `IsProtectedProperty` in your service to protect more, for example a tenant column. Adding extra
   properties is bounded (100 keys, 100-character names, 16 384-character values). After the patch the entity must still
