@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.JsonPatch;
 using Microsoft.AspNetCore.JsonPatch.Adapters;
 using Microsoft.AspNetCore.JsonPatch.Operations;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json.Serialization;
 using TabTabGo.Core.Data;
 using TabTabGo.Core.Entities;
 using TabTabGo.Core.Exceptions;
@@ -570,17 +571,31 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (entity.Operations.Count > 1000)
+        {
+            throw new ApiException("The JSON Patch document has more than 1000 operations.", statusCode: HttpStatusCode.BadRequest,
+                code: "PATCH_TOO_MANY_OPERATIONS", errorNumber: 4008);
+        }
+
+        // only the exact operation names run: add, replace and remove
         foreach (var operation in entity.Operations)
         {
-            switch (operation.OperationType)
+            var name = operation.op;
+            if (string.Equals(name, "add", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "replace", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "remove", StringComparison.OrdinalIgnoreCase))
             {
-                case OperationType.Test or OperationType.Copy or OperationType.Move:
-                    throw new ApiException($"The JSON Patch operation '{operation.OperationType.ToString().ToLowerInvariant()}' is not supported.",
-                        statusCode: HttpStatusCode.BadRequest, code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
-                case OperationType.Invalid:
-                    throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
-                        code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+                continue;
             }
+
+            if (string.Equals(name, "test", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "copy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "move", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApiException($"The JSON Patch operation '{name.ToLowerInvariant()}' is not supported.", statusCode: HttpStatusCode.BadRequest,
+                    code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+            }
+
+            throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
         }
 
         EnsurePatchable(entity);
@@ -698,8 +713,8 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         foreach (var operation in changes.Operations)
         {
             var value = operation.value is Newtonsoft.Json.Linq.JToken token ? token.ToClrValue() : operation.value;
-            EnsurePathPatchable(operation.path, value);
-            EnsurePathPatchable(operation.from, null);
+            EnsurePathPatchable(operation.path, value, changes.ContractResolver);
+            EnsurePathPatchable(operation.from, null, changes.ContractResolver);
         }
 
         EnsureExtraPropertyKeysWithinLimits(changes);
@@ -714,7 +729,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         foreach (var operation in changes.Operations)
         {
             if (operation.OperationType is OperationType.Add or OperationType.Replace
-                && ExtraPropertyKey(operation.path) is { } key)
+                && ExtraPropertyKey(operation.path, changes.ContractResolver) is { } key)
             {
                 keys[key] = null;
             }
@@ -725,7 +740,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
 
     // The bag key an add / replace writes: the first segment of a path that is not a property of the entity (as
     // HandleJsonOperator takes it), or the second segment of /extraProperties/{key}. Null when it writes a real property.
-    private static string? ExtraPropertyKey(string? path)
+    private static string? ExtraPropertyKey(string? path, IContractResolver? resolver)
     {
         var segments = path?.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments is not { Length: > 0 })
@@ -733,13 +748,31 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             return null;
         }
 
-        var property = EntityPropertyGuard.ResolveProperty(typeof(TEntity), segments[0]);
-        if (property == null)
+        var names = ResolvedNames(segments[0], resolver);
+        if (names.Count == 0)
         {
             return segments[0];
         }
 
-        return property.Name == nameof(IEntity.ExtraProperties) && segments.Length > 1 ? segments[1] : null;
+        return names.Contains(nameof(IEntity.ExtraProperties)) && segments.Length > 1 ? segments[1] : null;
+    }
+
+    // The CLR property names a client name binds to: by the guard's own rule and by the document's contract resolver, the way
+    // JsonPatch binds it. A name is treated as protected when either one is.
+    private static HashSet<string> ResolvedNames(string clientName, IContractResolver? resolver)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (EntityPropertyGuard.ResolveProperty(typeof(TEntity), clientName)?.Name is { } own)
+        {
+            names.Add(own);
+        }
+
+        if ((resolver?.ResolveContract(typeof(TEntity)) as JsonObjectContract)?.Properties.GetClosestMatchProperty(clientName)?.UnderlyingName is { } bound)
+        {
+            names.Add(bound);
+        }
+
+        return names;
     }
 
     /// <summary>
@@ -763,8 +796,8 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
 
         foreach (var operation in changes.Operations)
         {
-            EnsureNotScopeDefining(operation.path, members);
-            EnsureNotScopeDefining(operation.from, members);
+            EnsureNotScopeDefining(operation.path, members, changes.ContractResolver);
+            EnsureNotScopeDefining(operation.from, members, changes.ContractResolver);
         }
     }
 
@@ -784,7 +817,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         }
     }
 
-    private void EnsureNotScopeDefining(string? pathOrName, IReadOnlySet<string> members)
+    private void EnsureNotScopeDefining(string? pathOrName, IReadOnlySet<string> members, IContractResolver? resolver = null)
     {
         var first = pathOrName?.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Replace("~1", "/").Replace("~0", "~");
         if (first == null)
@@ -792,10 +825,18 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             return;
         }
 
-        var name = EntityPropertyGuard.ResolveProperty(typeof(TEntity), first)?.Name ?? first;
-        if (IsScopeDefiningProperty(name, members))
+        var names = ResolvedNames(first, resolver);
+        if (names.Count == 0)
         {
-            throw Protected(name);
+            names.Add(first);
+        }
+
+        foreach (var name in names)
+        {
+            if (IsScopeDefiningProperty(name, members))
+            {
+                throw Protected(name);
+            }
         }
     }
 
@@ -820,7 +861,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
     public virtual void ApplyJson(JsonObject changes, TEntity entity) => changes.Populate(entity, IsProtectedProperty);
 
     // JSON pointer: segments are separated by '/', "~1" is a '/' and "~0" a '~' inside a segment
-    private void EnsurePathPatchable(string? path, object? value)
+    private void EnsurePathPatchable(string? path, object? value, IContractResolver? resolver = null)
     {
         var segments = path?.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(s => s.Replace("~1", "/").Replace("~0", "~")).ToArray();
@@ -829,9 +870,9 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             return;
         }
 
-        EnsureNamePatchable(segments[0]);
+        EnsureNamePatchable(segments[0], resolver);
         if (segments[0].Equals(nameof(IEntity.ExtraProperties), StringComparison.OrdinalIgnoreCase)
-            || EntityPropertyGuard.ResolveProperty(typeof(TEntity), segments[0])?.Name == nameof(IEntity.ExtraProperties))
+            || ResolvedNames(segments[0], resolver).Contains(nameof(IEntity.ExtraProperties)))
         {
             // the bag is changed key by key, with the limits; replacing it as a whole would bypass them
             if (segments.Length == 1)
@@ -847,12 +888,20 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
     }
 
     // the protection rule runs on the CLR property the client name binds to, never on the client's spelling
-    private void EnsureNamePatchable(string clientName)
+    private void EnsureNamePatchable(string clientName, IContractResolver? resolver = null)
     {
-        var property = EntityPropertyGuard.ResolveProperty(typeof(TEntity), clientName);
-        if (IsProtectedProperty(property?.Name ?? clientName))
+        var names = ResolvedNames(clientName, resolver);
+        if (names.Count == 0)
         {
-            throw Protected(property?.Name ?? clientName);
+            names.Add(clientName);
+        }
+
+        foreach (var name in names)
+        {
+            if (IsProtectedProperty(name))
+            {
+                throw Protected(name);
+            }
         }
     }
 
@@ -867,48 +916,41 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
     /// <param name="targetObj">The object the operation was applied to</param>
     public virtual void HandleJsonOperator(Operation op, object? targetObj)
     {
-        var currentObj = targetObj;
-
-        var propPath = string.Empty;
-        var propPaths = op.path.Split('/');
-        var addToExtraProperties = false;
-        for (var i = 1; i < propPaths.Length; i++)
+        // only the entity the operation was applied to is written; a related entity is never reached
+        if (targetObj is not IEntity entityObj)
         {
-            propPath = propPaths[i];
-            var props = currentObj?.GetType().GetProperties().Where(p => p.PropertyType.IsPublic);
-            var propInfo = props?.FirstOrDefault(p => p.Name.Equals(propPath, StringComparison.CurrentCultureIgnoreCase));
-            // check if propPath not available in object and children
-            if (propInfo != null)
-            {
-                currentObj = propInfo.GetValue(currentObj);
-            }
-            else
-            {
-                addToExtraProperties = true;
-                break;
-            }
+            return;
         }
 
-        // if not available then check if object have attribute Json.. and IDictionary or just inherited from  IEntity
-        if (addToExtraProperties && currentObj is IEntity entityObj)
+        var propPaths = op.path.Split('/');
+        if (propPaths.Length < 2)
         {
-            var value = op.value is Newtonsoft.Json.Linq.JToken token ? token.ToClrValue() : op.value;
-            if (op.OperationType is OperationType.Add or OperationType.Replace)
-            {
-                EntityPropertyGuard.EnsureExtraPropertyAllowed(entityObj.ExtraProperties, propPath, value);
-            }
+            return;
+        }
 
-            switch (op.OperationType)
-            {
-                case OperationType.Add:
-                case OperationType.Replace:
-                    // RFC 6902: add replaces an existing member
-                    entityObj.ExtraProperties[propPath] = value;
-                    break;
-                case OperationType.Remove:
-                    entityObj.ExtraProperties.Remove(propPath);
-                    break;
-            }
+        var propPath = propPaths[1];
+        if (targetObj.GetType().GetProperties().Any(p => p.PropertyType.IsPublic && p.Name.Equals(propPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            // JsonPatch reported an error on a real property (a type mismatch, say): nothing is stored
+            return;
+        }
+
+        var value = op.value is Newtonsoft.Json.Linq.JToken token ? token.ToClrValue() : op.value;
+        if (op.OperationType is OperationType.Add or OperationType.Replace)
+        {
+            EntityPropertyGuard.EnsureExtraPropertyAllowed(entityObj.ExtraProperties, propPath, value);
+        }
+
+        switch (op.OperationType)
+        {
+            case OperationType.Add:
+            case OperationType.Replace:
+                // RFC 6902: add replaces an existing member
+                entityObj.ExtraProperties[propPath] = value;
+                break;
+            case OperationType.Remove:
+                entityObj.ExtraProperties.Remove(propPath);
+                break;
         }
     }
 
@@ -1028,7 +1070,7 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
             var jPropName = name.FirstCharToUpper();
             var path = string.IsNullOrEmpty(parentPath) ? jPropName : $"{parentPath}.{jPropName}";
             var objPropInfo =
-                entityProps.FirstOrDefault(p => p.Name.Equals(jPropName, StringComparison.CurrentCultureIgnoreCase));
+                entityProps.FirstOrDefault(p => p.Name.Equals(jPropName, StringComparison.OrdinalIgnoreCase));
             if (objPropInfo == null || ignoredProperties.Contains(jPropName)) continue;
 
             if (value is JsonObject jsonObject)
