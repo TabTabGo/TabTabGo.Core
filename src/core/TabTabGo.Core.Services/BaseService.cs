@@ -570,6 +570,19 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        foreach (var operation in entity.Operations)
+        {
+            switch (operation.OperationType)
+            {
+                case OperationType.Test or OperationType.Copy or OperationType.Move:
+                    throw new ApiException($"The JSON Patch operation '{operation.OperationType.ToString().ToLowerInvariant()}' is not supported.",
+                        statusCode: HttpStatusCode.BadRequest, code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
+                case OperationType.Invalid:
+                    throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
+                        code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
+            }
+        }
+
         EnsurePatchable(entity);
         var includeProperties = GetIncludedProperties(entity, IgnoredProperties);
         var current = await LoadRequiredAsync(id, cancellationToken, includeProperties);
@@ -579,18 +592,10 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         await PreUpdate(current, entity, cancellationToken);
         Action<JsonPatchError> onError = error =>
         {
-            // a failed test or an unknown operation fails the whole document: nothing is saved
-            switch (error.Operation.OperationType)
+            if (error.Operation.OperationType != OperationType.Test &&
+                error.Operation.OperationType != OperationType.Invalid)
             {
-                case OperationType.Test:
-                    throw new ApiException($"A test operation failed at path '{error.Operation.path}'.", statusCode: HttpStatusCode.Conflict,
-                        code: "PATCH_TEST_FAILED", errorNumber: 4005);
-                case OperationType.Invalid:
-                    throw new ApiException("The JSON Patch document contains an unknown operation.", statusCode: HttpStatusCode.BadRequest,
-                        code: "INVALID_PATCH_DOCUMENT", errorNumber: 4006);
-                default:
-                    HandleJsonOperator(error.Operation, error.AffectedObject);
-                    break;
+                HandleJsonOperator(error.Operation, error.AffectedObject);
             }
         };
         // the adapter overload runs every operation: JsonPatch 10.0.16 stops ApplyTo(target, callback) at the first reported error
@@ -692,12 +697,6 @@ public abstract class BaseService<TEntity, TKey> : BaseReadService<TEntity, TKey
         ArgumentNullException.ThrowIfNull(changes);
         foreach (var operation in changes.Operations)
         {
-            if (operation.OperationType == OperationType.Copy)
-            {
-                throw new ApiException("The JSON Patch operation 'copy' is not supported.", statusCode: HttpStatusCode.BadRequest,
-                    code: "PATCH_OPERATION_NOT_SUPPORTED", errorNumber: 4007);
-            }
-
             var value = operation.value is Newtonsoft.Json.Linq.JToken token ? token.ToClrValue() : operation.value;
             EnsurePathPatchable(operation.path, value);
             EnsurePathPatchable(operation.from, null);
